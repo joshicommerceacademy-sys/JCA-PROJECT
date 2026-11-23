@@ -1,5 +1,5 @@
 import * as React from "react"
-import jcaBadge from "@/assets/jca-badge.png"
+import { ExamBrand } from "@/components/student/ExamBrand"
 
 // The student's picked exam (name + logo) and roll number are kept in sessionStorage so every
 // student page — from the first "Select Exam" screen to the last page — shows the same header.
@@ -39,7 +39,7 @@ export function clearSelection() {
   }
 }
 
-// Clean header: exam logo + exam name, nothing else.
+// Same header as the main exam page, on every student page: exam logo + exam name on the brand colour.
 export function SelectionBanner({ examName, logoUrl }: Selection) {
   const [sel, setSel] = React.useState<Selection>(readSelection)
   React.useEffect(() => {
@@ -50,10 +50,8 @@ export function SelectionBanner({ examName, logoUrl }: Selection) {
   const exam = examName || sel.examName
   if (!exam) return null
   return (
-    <div className="sticky top-0 z-40 flex w-full items-center justify-center gap-3 border-b bg-background px-4 py-2">
-      <img src={logoUrl || sel.logoUrl || jcaBadge} alt="" className="size-[50px] shrink-0 rounded object-contain" />
-      <span className="-ml-2 self-start text-xs text-muted-foreground" aria-label="Copyright">&copy;</span>
-      <span className="text-[20px] leading-tight font-bold tracking-wide text-primary">{exam}</span>
+    <div className="sticky top-0 z-40 w-full">
+      <ExamBrand name={exam} logoUrl={logoUrl || sel.logoUrl} />
     </div>
   )
 }

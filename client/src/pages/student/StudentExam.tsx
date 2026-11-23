@@ -12,20 +12,10 @@ import { useBlockBack } from "@/hooks/useBlockBack"
 import { Card } from "@/components/ui/card"
 import { clearSelection } from "@/components/student/SelectionBanner"
 import { cn } from "@/lib/utils"
-import jcaBadge from "@/assets/jca-badge.png"
+import { ExamBrand } from "@/components/student/ExamBrand"
 import { savePendingSubmit, clearPendingSubmit } from "@/lib/pendingSubmit"
 
 const OPTIONS = ["A", "B", "C", "D"] as const
-
-function ExamBrand({ name, logoUrl }: { name: string; logoUrl: string | null }) {
-  return (
-    <div className="flex items-center justify-center gap-3 bg-primary px-4 py-2 text-center text-[20px] leading-tight font-bold text-primary-foreground shadow-sm sm:px-6">
-      <img src={logoUrl || jcaBadge} alt="Exam logo" className="size-[50px] shrink-0 rounded-md bg-white/90 object-contain p-1" />
-      <span className="-ml-2 self-start text-xs opacity-80" aria-label="Copyright">&copy;</span>
-      <span className="tracking-wide">{name}</span>
-    </div>
-  )
-}
 
 // Everything the device knows about this attempt is mirrored to localStorage, so answers recorded
 // while the connection is down are never lost and can still be delivered once it returns.
@@ -517,14 +507,14 @@ export default function StudentExam() {
         <div className="flex items-center gap-3">
           {attempt.exam.showPhotoSignature && attempt.student.photoUrl && (
             // Box takes the photo's own proportions, so there is no empty white space around it.
-            <img src={attempt.student.photoUrl} alt="Candidate photo" className="h-14 w-auto max-w-16 rounded border object-cover" />
+            <img src={attempt.student.photoUrl} alt="Candidate photo" className="h-[78px] w-auto max-w-[90px] rounded border object-cover" />
           )}
           <div>
             <p className="text-sm font-semibold leading-tight">{attempt.student.fullName}</p>
             <p className="text-xs font-mono leading-tight">{attempt.student.rollNumber}</p>
           </div>
           {attempt.exam.showPhotoSignature && attempt.student.signatureUrl && (
-            <img src={attempt.student.signatureUrl} alt="Candidate signature" className="h-10 w-auto max-w-32 rounded border bg-white object-fill" />
+            <img src={attempt.student.signatureUrl} alt="Candidate signature" className="h-14 w-auto max-w-[180px] rounded border bg-white object-fill" />
           )}
         </div>
         <div className="flex items-center gap-3">

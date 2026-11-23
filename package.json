@@ -9,7 +9,8 @@
     "build": "npm run install:all && npm run build --prefix client",
     "start": "npm start --prefix server",
     "migrate": "npm run migrate --prefix server",
-    "seed": "npm run seed --prefix server"
+    "seed": "npm run seed --prefix server",
+    "version:bump": "node client/scripts/bump-version.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.0"

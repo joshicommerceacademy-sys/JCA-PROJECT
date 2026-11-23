@@ -16,11 +16,17 @@ function generateSystemPassword() {
 //  dob    - the candidate's date of birth (DDMMYYYY)
 //  system - a generated code (kept, so it can be printed on the hall ticket)
 //  own    - the password the admin typed in on the exam schedule
+//  roll   - the candidate's roll number (checked at login, because the roll number is only given at the Verification Desk)
 // Returns { hash, plain } - plain is only returned for the modes that are printed on the hall ticket.
 async function resolveExamPassword(exam, student, existingSystemPassword = null) {
     const mode = exam.password_mode || "dob";
     if (mode === "own" && exam.own_password) {
         return { hash: await bcrypt.hash(exam.own_password, 10), plain: null };
+    }
+    if (mode === "roll") {
+        // Login compares against the roll number directly (see routes/studentAuth.js). The stored hash is only
+        // a placeholder, so the date of birth can never be used to sign in while this mode is on.
+        return { hash: await bcrypt.hash(student.roll_number || generateSystemPassword(), 10), plain: null };
     }
     if (mode === "system") {
         const plain = existingSystemPassword || generateSystemPassword();
@@ -34,9 +40,9 @@ async function resolveExamPassword(exam, student, existingSystemPassword = null)
 // mode). System passwords that were already issued are kept so printed hall tickets stay valid.
 async function reapplyExamPasswords(exam) {
     const rows = await query(
-        `SELECT st.id, st.dob, ht.id AS ticket_id, ht.exam_password
+        `SELECT st.id, st.dob, st.roll_number, ht.id AS ticket_id, ht.exam_password
          FROM students st LEFT JOIN hall_tickets ht ON ht.student_id = st.id AND ht.exam_id = st.exam_id
-         WHERE st.exam_id = $1`,
+         WHERE st.exam_id = $1 AND st.password_custom = false`,
         [exam.id]
     );
     for (const r of rows) {

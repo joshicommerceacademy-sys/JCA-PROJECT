@@ -21,7 +21,7 @@ const fmt = (d) => fmtDateTime(d);
 async function collectActivityRows(exam) {
     const students = await query(
         `SELECT st.id, st.roll_number, st.full_name, st.exam_access_allowed_at AS access_at, st.login_claimed_at, st.login_at, st.marked_absent,
-                ea.started_at, ea.submitted_at, ea.submit_reason, ea.ip_address, ht.seat_number, l.name AS lab_name
+                ea.started_at, ea.submitted_at, ea.submit_reason, COALESCE(ea.ip_address, st.last_ip) AS ip_address, ht.seat_number, l.name AS lab_name
          FROM students st
          LEFT JOIN exam_attempts ea ON ea.student_id = st.id AND ea.exam_id = st.exam_id
          LEFT JOIN hall_tickets ht ON ht.student_id = st.id AND ht.exam_id = st.exam_id AND ht.status = 'generated'
@@ -33,7 +33,7 @@ async function collectActivityRows(exam) {
     const scheduled = getScheduledStart(exam);
     const rows = [];
     const add = (at, s, activity, detail = "") => {
-        if (at) rows.push({ at: new Date(at), name: s ? s.full_name : "-", roll: s ? s.roll_number : "-", activity, detail });
+        if (at) rows.push({ at: new Date(at), sid: s ? s.id : null, name: s ? s.full_name : "-", roll: s ? s.roll_number : "-", activity, detail });
     };
 
     for (const s of students) {
@@ -56,9 +56,12 @@ async function collectActivityRows(exam) {
         revoked_absent: "Revoked - marked Absent",
         reappear_granted: "Reappear granted",
         exam_restarted: "Exam restarted (stopped on the spot)",
+        flag_restart: "Exam restarted after flagged submit",
+        result_edited: "Result answers corrected by admin",
         device_restarted: "Device restarted",
         exam_started_by_admin: "Exam batch started",
         exam_stopped: "Exam batch stopped",
+        password_changed: "Exam password changed",
     };
     for (const e of events) {
         add(e.occurred_at, e.student_id ? byId.get(e.student_id) : null, LABEL[e.event_type] || e.event_type, e.detail || "");
@@ -102,7 +105,7 @@ async function collectActivityRows(exam) {
     }
 
     rows.sort((x, y) => x.at - y.at);
-    return rows;
+    return { rows, students };
 }
 
 const COLS = [
@@ -113,7 +116,7 @@ const COLS = [
     { key: "detail", label: "Details", width: 277 },
 ];
 
-async function buildActivityLogPdf(exam, rows) {
+async function buildTimeWise(exam, rows) {
     const logo = await loadExamLogo(exam);
     return new Promise((resolve, reject) => {
         const doc = new PDFDocument({ size: "A4", layout: "landscape", margin: 30 });
@@ -166,6 +169,85 @@ async function buildActivityLogPdf(exam, rows) {
                 cx += c.width;
             }
             y += rowH;
+        });
+        doc.end();
+    });
+}
+
+const G_COLS = [
+    { key: "at", label: "Date & Time", width: 135 },
+    { key: "activity", label: "Activity", width: 190 },
+    { key: "detail", label: "Details", width: 457 },
+];
+
+// mode "all"        - one list of every activity of the batch, oldest first (candidate named on each line)
+// mode "candidates" - grouped candidate by candidate (each on a new page), oldest first within a candidate
+// `only` (a student id) limits the candidate-wise layout to that one candidate.
+async function buildActivityLogPdf(exam, data, { mode = "all", only = null } = {}) {
+    const { rows, students } = data;
+    if (mode === "all") return buildTimeWise(exam, rows);
+
+    const logo = await loadExamLogo(exam);
+    return new Promise((resolve, reject) => {
+        const doc = new PDFDocument({ size: "A4", layout: "landscape", margin: 30 });
+        const buffers = [];
+        doc.on("data", (c) => buffers.push(c));
+        doc.on("end", () => resolve(Buffer.concat(buffers)));
+        doc.on("error", reject);
+        applyWatermark(doc, logo);
+
+        const x0 = doc.page.margins.left;
+        const bottom = doc.page.height - doc.page.margins.bottom;
+        const rowH = 16;
+        const totalW = G_COLS.reduce((sum, c) => sum + c.width, 0);
+
+        const sections = [];
+        if (!only) sections.push({ title: "Exam batch events", sub: "Events not tied to one candidate", rows: rows.filter((r) => !r.sid) });
+        const list = students.filter((s) => (only ? s.id === Number(only) : true)).sort((a, b) => String(a.roll_number).localeCompare(String(b.roll_number)));
+        for (const st of list) {
+            const mine = rows.filter((r) => r.sid === st.id);
+            const answers = mine.filter((r) => r.activity === "Answer selected").length;
+            sections.push({
+                title: `${st.full_name}  -  Roll No ${st.roll_number || "-"}`,
+                sub: [st.seat_number ? `Seat ${st.seat_number}${st.lab_name ? ` (${st.lab_name})` : ""}` : "", st.ip_address ? `IP ${st.ip_address}` : "", `${mine.length} entries`, `${answers} answer selections`].filter(Boolean).join("   |   "),
+                rows: mine,
+            });
+        }
+
+        const header = (y) => {
+            doc.rect(x0, y, totalW, rowH + 2).fill("#eeeeee");
+            doc.fillColor("#000000").font("Helvetica-Bold").fontSize(8.5);
+            let cx = x0;
+            for (const c of G_COLS) { doc.text(c.label, cx + 3, y + 5, { width: c.width - 6, lineBreak: false }); cx += c.width; }
+            return y + rowH + 2;
+        };
+
+        sections.forEach((sec, si) => {
+            if (si > 0) doc.addPage();
+            doc.font("Helvetica-Bold").fontSize(si === 0 && !only ? 13 : 13).fillColor("#000000").text(`${exam.name} - Activity Log`, x0, doc.page.margins.top);
+            doc.font("Helvetica").fontSize(8.5).fillColor("#555555").text(
+                `Exam date: ${fmtDate(exam.exam_date)} ${String(exam.start_time).slice(0, 5)}   |   Venue: ${exam.centre_name || "-"}   |   Generated: ${fmt(new Date())}   |   Not stored anywhere`,
+                x0, doc.y + 2
+            );
+            doc.moveDown(0.6);
+            doc.font("Helvetica-Bold").fontSize(12).fillColor("#000000").text(sec.title, x0);
+            doc.font("Helvetica").fontSize(8.5).fillColor("#555555").text(sec.sub, x0);
+            doc.fillColor("#000000").moveDown(0.5);
+            let y = header(doc.y);
+            doc.font("Helvetica").fontSize(7.5);
+            if (!sec.rows.length) doc.text("No activity recorded.", x0 + 3, y + 5);
+            sec.rows.forEach((r, i) => {
+                if (y + rowH > bottom) { doc.addPage(); y = header(doc.page.margins.top); doc.font("Helvetica").fontSize(7.5); }
+                if (i % 2) doc.rect(x0, y, totalW, rowH).fill("#fafafa");
+                doc.fillColor("#000000");
+                const vals = { at: fmt(r.at), activity: r.activity, detail: r.detail };
+                let cx = x0;
+                for (const c of G_COLS) {
+                    doc.text(String(vals[c.key] ?? ""), cx + 3, y + 4.5, { width: c.width - 6, height: rowH - 4, lineBreak: false, ellipsis: true });
+                    cx += c.width;
+                }
+                y += rowH;
+            });
         });
         doc.end();
     });

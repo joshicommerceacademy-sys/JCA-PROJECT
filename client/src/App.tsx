@@ -3,33 +3,6 @@ import { Routes, Route, Navigate } from "react-router-dom"
 import { deliverPendingSubmit } from "@/lib/pendingSubmit"
 import { checkDeviceCommand } from "@/lib/deviceCommands"
 import Home from "@/pages/Home"
-import AdminLogin from "@/pages/admin/AdminLogin"
-import Dashboard from "@/pages/admin/Dashboard"
-import LiveExam from "@/pages/admin/LiveExam"
-import StopExam from "@/pages/admin/StopExam"
-import RestartExam from "@/pages/admin/RestartExam"
-import Students from "@/pages/admin/Students"
-import StudentRegistration from "@/pages/student/StudentRegistration"
-import ResultExams from "@/pages/student/ResultExams"
-import ResultView from "@/pages/student/ResultView"
-import StudentTrack from "@/pages/student/StudentTrack"
-import DeskLogin from "@/pages/desk/DeskLogin"
-import DeskVerification from "@/pages/desk/DeskVerification"
-import DeskBatch from "@/pages/desk/DeskBatch"
-import DeskCandidates from "@/pages/desk/DeskCandidates"
-import Centres from "@/pages/admin/Centres"
-import Standards from "@/pages/admin/Standards"
-import Exams from "@/pages/admin/Exams"
-import Questions from "@/pages/admin/Questions"
-import Results from "@/pages/admin/Results"
-import Reports from "@/pages/admin/Reports"
-import HallTickets from "@/pages/admin/HallTickets"
-import GenerateHallTickets from "@/pages/admin/GenerateHallTickets"
-import Attendance from "@/pages/admin/Attendance"
-import LiveMonitor from "@/pages/admin/LiveMonitor"
-import Analytics from "@/pages/admin/Analytics"
-import Reappear from "@/pages/admin/Reappear"
-import Settings from "@/pages/admin/Settings"
 import StudentLogin from "@/pages/student/StudentLogin"
 import StudentLoginRoll from "@/pages/student/StudentLoginRoll"
 import StudentLoginPassword from "@/pages/student/StudentLoginPassword"
@@ -39,6 +12,41 @@ import StudentExam from "@/pages/student/StudentExam"
 import StudentResult from "@/pages/student/StudentResult"
 import { AdminLayout } from "@/components/layout/AdminLayout"
 import { ProtectedAdminRoute, ProtectedStudentRoute } from "@/components/layout/ProtectedRoute"
+import { AppVersion } from "@/components/common/AppVersion"
+
+// Admin, desk and public pages load on demand, so the first page opens quickly.
+const AdminLogin = React.lazy(() => import("@/pages/admin/AdminLogin"))
+const Dashboard = React.lazy(() => import("@/pages/admin/Dashboard"))
+const LiveExam = React.lazy(() => import("@/pages/admin/LiveExam"))
+const StopExam = React.lazy(() => import("@/pages/admin/StopExam"))
+const RestartExam = React.lazy(() => import("@/pages/admin/RestartExam"))
+const Students = React.lazy(() => import("@/pages/admin/Students"))
+const StudentRegistration = React.lazy(() => import("@/pages/student/StudentRegistration"))
+const ResultExams = React.lazy(() => import("@/pages/student/ResultExams"))
+const ResultView = React.lazy(() => import("@/pages/student/ResultView"))
+const StudentTrack = React.lazy(() => import("@/pages/student/StudentTrack"))
+const DeskLogin = React.lazy(() => import("@/pages/desk/DeskLogin"))
+const DeskVerification = React.lazy(() => import("@/pages/desk/DeskVerification"))
+const DeskBatch = React.lazy(() => import("@/pages/desk/DeskBatch"))
+const DeskCandidates = React.lazy(() => import("@/pages/desk/DeskCandidates"))
+const Centres = React.lazy(() => import("@/pages/admin/Centres"))
+const Standards = React.lazy(() => import("@/pages/admin/Standards"))
+const Exams = React.lazy(() => import("@/pages/admin/Exams"))
+const ExamsHub = React.lazy(() => import("@/pages/admin/ExamsHub"))
+const AttendanceCandidate = React.lazy(() => import("@/pages/admin/AttendanceCandidate"))
+const Questions = React.lazy(() => import("@/pages/admin/Questions"))
+const Results = React.lazy(() => import("@/pages/admin/Results"))
+const Reports = React.lazy(() => import("@/pages/admin/Reports"))
+const RegistrationExamCandidates = React.lazy(() => import("@/pages/admin/RegistrationExamCandidates"))
+const ResultsEditList = React.lazy(() => import("@/pages/admin/ResultsEditList"))
+const ResultAnswersEdit = React.lazy(() => import("@/pages/admin/ResultAnswersEdit"))
+const HallTickets = React.lazy(() => import("@/pages/admin/HallTickets"))
+const GenerateHallTickets = React.lazy(() => import("@/pages/admin/GenerateHallTickets"))
+const Attendance = React.lazy(() => import("@/pages/admin/Attendance"))
+const LiveMonitor = React.lazy(() => import("@/pages/admin/LiveMonitor"))
+const Analytics = React.lazy(() => import("@/pages/admin/Analytics"))
+const Reappear = React.lazy(() => import("@/pages/admin/Reappear"))
+const Settings = React.lazy(() => import("@/pages/admin/Settings"))
 
 function App() {
   // A finished exam that could not be sent (no internet) is retried in the background on every
@@ -53,6 +61,8 @@ function App() {
     return () => { clearInterval(id); clearInterval(beat); window.removeEventListener("online", run) }
   }, [])
   return (
+    <>
+    <React.Suspense fallback={<div className="flex min-h-svh items-center justify-center text-sm text-muted-foreground">Loading...</div>}>
     <Routes>
       <Route path="/" element={<Home />} />
 
@@ -65,13 +75,19 @@ function App() {
           <Route path="/admin/students" element={<Students />} />
                     <Route path="/admin/centres" element={<Centres />} />
           <Route path="/admin/standards" element={<Standards />} />
-          <Route path="/admin/exams" element={<Exams />} />
+          <Route path="/admin/exams" element={<ExamsHub />} />
+          <Route path="/admin/exams/registered" element={<Exams view="registered" />} />
+          <Route path="/admin/exams/schedule" element={<Exams view="schedule" />} />
           <Route path="/admin/questions" element={<Questions />} />
           <Route path="/admin/reports" element={<Reports />} />
+          <Route path="/admin/reports/registrations/:registeredExamId" element={<RegistrationExamCandidates />} />
           <Route path="/admin/results" element={<Results />} />
+          <Route path="/admin/results/edit" element={<ResultsEditList />} />
+          <Route path="/admin/results/edit/:attemptId" element={<ResultAnswersEdit />} />
           <Route path="/admin/hall-tickets" element={<HallTickets />} />
           <Route path="/admin/generate-hall-tickets" element={<GenerateHallTickets />} />
           <Route path="/admin/attendance" element={<Attendance />} />
+          <Route path="/admin/attendance/:studentId" element={<AttendanceCandidate />} />
           <Route path="/admin/live-monitor" element={<LiveMonitor />} />
           <Route path="/admin/restart-exam" element={<RestartExam />} />
           <Route path="/admin/analytics" element={<Analytics />} />
@@ -100,6 +116,9 @@ function App() {
         <Route path="/student/result" element={<StudentResult />} />
       </Route>
     </Routes>
+    </React.Suspense>
+    <AppVersion />
+    </>
   )
 }
 

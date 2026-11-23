@@ -6,6 +6,9 @@ const { buildResultPdf } = require("../utils/resultPdf");
 const { sendMail, sendMailBatch } = require("../utils/mailer");
 const { assertConfirmPassword } = require("../utils/emailGate");
 const { buildSubjectBreakdown } = require("../utils/subjectBreakdown");
+const { regradeAttempt } = require("../utils/submitAttempt");
+const { getAttemptQuestionIds } = require("../utils/attemptQuestions");
+const { logExamEvent } = require("../utils/eventLog");
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -94,6 +97,81 @@ router.get(
         const subjects = await buildSubjectBreakdown(result.id, result.exam_id);
 
         res.json({ status: "success", data: { ...result, answers, subjects } });
+    })
+);
+
+// Reports > Results > edit answers: every question of this candidate's paper (in the order they saw
+// it) with the option they selected and the correct answer, so an admin can correct a selection.
+router.get(
+    "/:id/edit",
+    asyncHandler(async (req, res) => {
+        const [result] = await query(`${SELECT_RESULT} AND ea.id = $1`, [req.params.id]);
+        if (!result) throw new ApiError(404, "Result not found.");
+
+        const questionIds = await getAttemptQuestionIds(result);
+        const rows = await query(
+            `SELECT q.id, q.question_text, q.option_a, q.option_b, q.option_c, q.option_d, q.correct_answer, q.marks,
+                    eaa.selected_option
+             FROM questions q
+             LEFT JOIN exam_attempt_answers eaa ON eaa.attempt_id = $1 AND eaa.question_id = q.id
+             WHERE q.id = ANY($2::int[])`,
+            [result.id, questionIds]
+        );
+        const byId = new Map(rows.map((r) => [r.id, r]));
+        const questions = questionIds.filter((id) => byId.has(id)).map((id, i) => ({ ...byId.get(id), number: i + 1 }));
+
+        res.json({ status: "success", data: { result, questions } });
+    })
+);
+
+// Saves the admin's corrected selections and re-scores the result. Body: { answers: { "<questionId>": "A".."D" | null } }
+// (null clears the selection = unanswered). Only questions of this candidate's paper are accepted.
+router.put(
+    "/:id/answers",
+    asyncHandler(async (req, res) => {
+        const [result] = await query(`${SELECT_RESULT} AND ea.id = $1`, [req.params.id]);
+        if (!result) throw new ApiError(404, "Result not found.");
+
+        const incoming = req.body && typeof req.body.answers === "object" && req.body.answers ? req.body.answers : null;
+        if (!incoming) throw new ApiError(400, "answers is required.");
+
+        const valid = new Set(await getAttemptQuestionIds(result));
+        const setIds = [];
+        const setOptions = [];
+        const clearIds = [];
+        for (const [qid, option] of Object.entries(incoming)) {
+            const id = Number(qid);
+            if (!valid.has(id)) continue;
+            if (option === null || option === "") clearIds.push(id);
+            else if (["A", "B", "C", "D"].includes(option)) {
+                setIds.push(id);
+                setOptions.push(option);
+            }
+        }
+        if (!setIds.length && !clearIds.length) throw new ApiError(400, "No valid answer changes were sent.");
+
+        if (setIds.length) {
+            await query(
+                `INSERT INTO exam_attempt_answers (attempt_id, question_id, selected_option, answered_at)
+                 SELECT $1, t.qid, t.opt, now() FROM unnest($2::int[], $3::text[]) AS t(qid, opt)
+                 ON CONFLICT (attempt_id, question_id)
+                 DO UPDATE SET selected_option = EXCLUDED.selected_option`,
+                [result.id, setIds, setOptions]
+            );
+        }
+        if (clearIds.length) {
+            await query("DELETE FROM exam_attempt_answers WHERE attempt_id = $1 AND question_id = ANY($2::int[])", [result.id, clearIds]);
+        }
+
+        const updated = await regradeAttempt(result.id);
+        await logExamEvent({
+            examId: result.exam_id,
+            studentId: result.student_id,
+            type: "result_edited",
+            detail: `Admin corrected ${setIds.length + clearIds.length} answer(s); new score ${updated.marks_obtained}/${updated.total_marks}`,
+        });
+
+        res.json({ status: "success", message: "Answers saved and result recalculated.", data: updated });
     })
 );
 

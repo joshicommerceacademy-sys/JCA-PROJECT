@@ -365,9 +365,11 @@ router.get(
     "/heartbeat",
     asyncHandler(async (req, res) => {
         await captureIp(req, req.student.id);
+        // ?active=1 means the candidate used the mouse / keyboard / screen since the previous beat.
         await query(
-            "UPDATE exam_attempts SET last_seen_at = now() WHERE student_id = $1 AND status = 'in_progress'",
-            [req.student.id]
+            `UPDATE exam_attempts SET last_seen_at = now(), last_mouse_at = CASE WHEN $2 THEN now() ELSE last_mouse_at END
+             WHERE student_id = $1 AND status = 'in_progress'`,
+            [req.student.id, req.query.active === "1"]
         );
         const [row] = await query("SELECT pending_command, exam_id FROM students WHERE id = $1", [req.student.id]);
         res.json({ status: "success", data: { command: row?.pending_command || null, examId: row?.exam_id || null } });

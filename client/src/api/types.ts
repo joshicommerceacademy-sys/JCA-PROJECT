@@ -177,6 +177,44 @@ export interface ExamResult {
   subjects?: SubjectBreakdown[]
 }
 
+export interface ResultEditQuestion {
+  id: number
+  number: number
+  question_text: string
+  option_a: string
+  option_b: string
+  option_c: string
+  option_d: string
+  correct_answer: "A" | "B" | "C" | "D"
+  marks: number
+  selected_option: "A" | "B" | "C" | "D" | null
+}
+
+export interface ResultEditData {
+  result: ExamResult
+  questions: ResultEditQuestion[]
+}
+
+export interface AttendanceDetails {
+  id: number
+  full_name: string
+  roll_number: string | null
+  exam_name: string | null
+  exam_date: string | null
+  start_time: string | null
+  access_at: string | null
+  roll_selected_at: string | null
+  login_at: string | null
+  started_at: string | null
+  submitted_at: string | null
+  submit_reason: string | null
+  attempt_status: "in_progress" | "submitted" | null
+  marked_absent: boolean
+  last_activity: string | null
+  connection_status: "not_started" | "active" | "idle" | "offline" | "submitted"
+  reappears: { id: number; reason: string | null; remaining_minutes: number | null; created_at: string; completed_at: string | null }[]
+}
+
 export interface HallTicket {
   id: number
   student_id: number

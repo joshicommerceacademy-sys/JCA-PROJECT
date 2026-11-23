@@ -2,7 +2,7 @@ import { api } from "./client"
 import type {
   Centre, Standard, Exam, Student, QuestionBank, Question, ExamResult, HallTicket, DashboardStats,
   AttendanceRow, ReappearRequest, ReappearEligibleCandidate, MonitorData, ExamAnalytics, BatchAnalytics,
-  AppSettings, CentreLab, RegisteredExam,
+  AppSettings, CentreLab, RegisteredExam, ResultEditData, AttendanceDetails,
 } from "./types"
 
 const unwrap = <T,>(promise: Promise<{ data: { data: T } }>) => promise.then((res) => res.data.data)
@@ -34,6 +34,8 @@ export const adminApi = {
   students: {
     list: (params?: Record<string, string>) => unwrap<Student[]>(api.get("/admin/students", { params })),
     get: (id: number) => unwrap<Student>(api.get(`/admin/students/${id}`)),
+    // New exam password for a candidate - no old password needed.
+    changePassword: (id: number, password: string) => api.put(`/admin/students/${id}/password`, { password }),
     create: (formData: FormData) =>
       unwrap<Student & { defaultPassword: string }>(
         api.post("/admin/students", formData, { headers: { "Content-Type": "multipart/form-data" } })
@@ -88,6 +90,17 @@ export const adminApi = {
     bulkStatus: (questionIds: number[], status: "draft" | "published") =>
       api.post("/admin/questions/bulk-status", { questionIds, status }),
     bulkDelete: (questionIds: number[]) => api.post("/admin/questions/bulk-delete", { questionIds }),
+    // Reads the questions out of a PDF for review; nothing is saved until bulkImport.
+    parsePdf: (file: File) => {
+      const form = new FormData()
+      form.append("file", file)
+      return unwrap<{
+        questions: { number: number; questionText: string; optionA: string; optionB: string; optionC: string; optionD: string; correctAnswer: string | null; explanation: string; issues: string[] }[]
+        warnings: string[]
+        pageCount: number
+        stats: { total: number; ready: number; needAttention: number }
+      }>(api.post("/admin/questions/parse-pdf", form, { headers: { "Content-Type": "multipart/form-data" } }))
+    },
     bulkImport: (bankId: number, rows: Record<string, unknown>[]) =>
       unwrap<{ createdCount: number; skipped: { row: number; reason: string }[] }>(
         api.post("/admin/questions/bulk-import", { bankId, rows })
@@ -111,8 +124,8 @@ export const adminApi = {
     updateStatus: (id: number, status: string) => unwrap<Exam>(api.put(`/admin/exams/${id}/status`, { status })),
     remove: (id: number) => api.delete(`/admin/exams/${id}`),
     // Built on the fly for this download only; nothing is stored. Available after the batch is stopped.
-    downloadActivityLog: (id: number) =>
-      api.get(`/admin/exams/${id}/activity-log-pdf`, { responseType: "blob" }),
+    downloadActivityLog: (id: number, opts?: { mode?: "all" | "candidates"; studentId?: number }) =>
+      api.get(`/admin/exams/${id}/activity-log-pdf`, { params: opts, responseType: "blob" }),
     downloadAttendanceSheet: (id: number) =>
       api.get(`/admin/exams/${id}/attendance-sheet`, { responseType: "blob" }),
     start: (id: number) => unwrap<Exam>(api.put(`/admin/exams/${id}/start`)),
@@ -131,6 +144,10 @@ export const adminApi = {
     list: (params?: Record<string, string>) => unwrap<ExamResult[]>(api.get("/admin/results", { params })),
     get: (id: number) => unwrap<ExamResult & { answers: unknown[] }>(api.get(`/admin/results/${id}`)),
     remove: (id: number) => api.delete(`/admin/results/${id}`),
+    // Edit a candidate's answers on a submitted result; the server re-scores it.
+    getEdit: (id: number) => unwrap<ResultEditData>(api.get(`/admin/results/${id}/edit`)),
+    saveAnswers: (id: number, answers: Record<number, "A" | "B" | "C" | "D" | null>) =>
+      unwrap<ExamResult>(api.put(`/admin/results/${id}/answers`, { answers })),
     downloadPdf: (id: number) => api.get(`/admin/results/${id}/pdf`, { responseType: "blob" }),
     // Enable / disable an exam's results on the public Results page (all its batches at once).
     setExamVisibility: (examIds: number[], enabled: boolean, includePdf: boolean) =>
@@ -148,11 +165,14 @@ export const adminApi = {
     list: (params?: Record<string, string>) => unwrap<AttendanceRow[]>(api.get("/admin/attendance", { params })),
     downloadReport: (examId: string) =>
       api.get(`/admin/attendance/${examId}/report-pdf`, { responseType: "blob" }),
+    details: (studentId: number) => unwrap<AttendanceDetails>(api.get(`/admin/attendance/${studentId}/details`)),
   },
 
   monitor: {
     get: (examId: string) => unwrap<MonitorData>(api.get("/admin/monitor", { params: { examId } })),
     restart: (studentId: number) => api.post("/admin/monitor/restart", { studentId }),
+    // Re-opens an exam that was auto-submitted by a security flag, where it ended.
+    restartFlagged: (studentId: number) => unwrap<{ remainingMinutes: number }>(api.post("/admin/monitor/restart-flagged", { studentId })),
     deskReport: () =>
       unwrap<{
         exams: {

@@ -6,6 +6,7 @@ import { formatDate } from "@/lib/formatDate"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
+import { LiveClock } from "@/components/common/LiveClock"
 
 export default function Dashboard() {
   const navigate = useNavigate()
@@ -25,7 +26,7 @@ export default function Dashboard() {
     return acc
   }, {})).map((batches) => batches.sort((x, y) => `${String(x.exam_date).slice(0, 10)} ${x.start_time}`.localeCompare(`${String(y.exam_date).slice(0, 10)} ${y.start_time}`)))
   return <div className="flex flex-col gap-6">
-    <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1><p className="text-sm text-muted-foreground">Live examinations and real-time candidate status</p></div></div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-semibold tracking-tight">Dashboard</h1><p className="text-sm text-muted-foreground">Live examinations and real-time candidate status</p></div><LiveClock /></div>
     <Card><CardHeader><CardTitle className="flex items-center gap-2 text-base"><Radio className="size-5 text-success" /> Live Exams ({live.length})</CardTitle></CardHeader>
       <CardContent className="flex flex-col gap-3">
         {isLoading && <Skeleton className="h-24 w-full" />}

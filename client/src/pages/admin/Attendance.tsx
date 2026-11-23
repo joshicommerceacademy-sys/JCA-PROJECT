@@ -1,6 +1,7 @@
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 import { toast } from "sonner"
+import { Link } from "react-router-dom"
 import { Users, UserCheck, UserX, CheckCircle2, Download, MousePointerClick } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
 import { getErrorMessage } from "@/api/client"
@@ -168,7 +169,10 @@ export default function Attendance() {
               {list.map((r, index) => (
                 <TableRow key={r.id}>
                   <TableCell className="font-mono text-xs">{index + 1}</TableCell>
-                  <TableCell className="font-medium">{r.full_name}</TableCell>
+                  <TableCell className="font-medium">
+                    {/* Looks like plain text on purpose: clicking the name opens the candidate's activity page. */}
+                    <Link to={`/admin/attendance/${r.id}`} className="cursor-default text-inherit no-underline hover:no-underline">{r.full_name}</Link>
+                  </TableCell>
                   <TableCell className="font-mono text-xs">{r.ip_address || "Not captured"}</TableCell>
                   <TableCell className="font-mono text-xs">{r.roll_number}</TableCell>
                   <TableCell>{r.centre_name || "—"}</TableCell>

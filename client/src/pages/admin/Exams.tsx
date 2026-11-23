@@ -1,7 +1,8 @@
 import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { Plus, Trash2, CalendarClock, Download, PlayCircle, Copy, Pencil, Library, ScrollText } from "lucide-react"
+import { useNavigate } from "react-router-dom"
+import { ArrowLeft, Plus, Trash2, CalendarClock, Download, PlayCircle, Copy, Pencil, Library, ScrollText } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
 import { getErrorMessage } from "@/api/client"
 import { formatDate, formatDateTime } from "@/lib/formatDate"
@@ -17,7 +18,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table"
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+  Dialog, DialogDescription, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -33,7 +34,9 @@ const emptyForm = {
 type SectionForm = { bankId: string; mode: "random" | "manual"; questionCount: string; questionIds: number[] }
 const emptySection: SectionForm = { bankId: "", mode: "random", questionCount: "10", questionIds: [] }
 
-export default function Exams() {
+// Two separate pages share this component: "registered" (register exam names) and "schedule" (schedule exams).
+export default function Exams({ view = "schedule" }: { view?: "registered" | "schedule" }) {
+  const navigate = useNavigate()
   const queryClient = useQueryClient()
   const { data: exams, isLoading } = useQuery({ queryKey: ["exams"], queryFn: () => adminApi.exams.list() })
   const { data: standards } = useQuery({ queryKey: ["standards"], queryFn: () => adminApi.standards.list() })
@@ -182,13 +185,23 @@ export default function Exams() {
   }
 
   // Activity Log PDF (after the batch is stopped): generated for this download only, never stored.
-  async function downloadActivityLog(exam: any) {
+  // Complete (time-wise), candidate-wise, or one candidate.
+  const [activityExam, setActivityExam] = React.useState<any | null>(null)
+  const [activityStudent, setActivityStudent] = React.useState("")
+  const { data: activityStudents } = useQuery({
+    queryKey: ["activity-students", activityExam?.id],
+    queryFn: () => adminApi.students.list({ examId: String(activityExam.id) }),
+    enabled: !!activityExam,
+  })
+  async function downloadActivityLog(opts: { mode?: "all" | "candidates"; studentId?: number }) {
+    if (!activityExam) return
     try {
-      const res = await adminApi.exams.downloadActivityLog(exam.id)
+      const res = await adminApi.exams.downloadActivityLog(activityExam.id, opts)
       const url = URL.createObjectURL(res.data as Blob)
       const a = document.createElement("a")
       a.href = url
-      a.download = `activity-log-${String(exam.name).replace(/\s+/g, "-")}-${String(exam.start_time).slice(0, 5).replace(":", "")}.pdf`
+      const kind = opts.studentId ? "candidate" : opts.mode === "candidates" ? "candidate-wise" : "complete"
+      a.download = `activity-log-${kind}-${String(activityExam.name).replace(/\s+/g, "-")}-${String(activityExam.start_time).slice(0, 5).replace(":", "")}.pdf`
       a.click()
       URL.revokeObjectURL(url)
     } catch (error) {
@@ -212,6 +225,10 @@ export default function Exams() {
 
   return (
     <div className="flex flex-col gap-6">
+      <div>
+        <Button variant="outline" size="sm" onClick={() => navigate("/admin/exams")}><ArrowLeft className="size-4" /> Back</Button>
+      </div>
+      {view === "registered" && (
       <Card>
         <CardHeader><CardTitle className="text-base">Registered Exam Name</CardTitle></CardHeader>
         <CardContent className="flex flex-col gap-3">
@@ -234,7 +251,9 @@ export default function Exams() {
           </div>
         </CardContent>
       </Card>
+      )}
 
+      {view === "schedule" && (<>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Exam Schedule</h1>
@@ -353,7 +372,7 @@ export default function Exams() {
                       <Download className="size-4" />
                     </Button>
                     {e.stopped_at && (
-                      <Button variant="ghost" size="icon" title="Download activity log PDF" onClick={() => downloadActivityLog(e)}>
+                      <Button variant="ghost" size="icon" title="Download activity log PDF" onClick={() => { setActivityStudent(""); setActivityExam(e) }}>
                         <ScrollText className="size-4" />
                       </Button>
                     )}
@@ -367,6 +386,37 @@ export default function Exams() {
           </Table>
         </CardContent>
       </Card>
+      </>)}
+
+      <Dialog open={!!activityExam} onOpenChange={(o) => !o && setActivityExam(null)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Activity Log</DialogTitle>
+            <DialogDescription>
+              {activityExam?.name} · {String(activityExam?.start_time || "").slice(0, 5)}. Every activity with date, time, candidate name, roll number
+              and each answer selected. The PDF is generated now and is not saved anywhere.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-3">
+            <Button onClick={() => downloadActivityLog({ mode: "all" })}><ScrollText className="size-4" /> Complete log - one PDF (time-wise)</Button>
+            <Button variant="outline" onClick={() => downloadActivityLog({ mode: "candidates" })}><ScrollText className="size-4" /> Candidate-wise - one PDF</Button>
+            <div className="flex flex-col gap-2 rounded-lg border p-3">
+              <Label>One candidate</Label>
+              <Select value={activityStudent} onValueChange={setActivityStudent}>
+                <SelectTrigger className="w-full"><SelectValue placeholder="Select candidate" /></SelectTrigger>
+                <SelectContent>
+                  {(activityStudents || []).map((st) => (
+                    <SelectItem key={st.id} value={String(st.id)}>{st.full_name} — {st.roll_number || st.email}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button variant="outline" disabled={!activityStudent} onClick={() => downloadActivityLog({ studentId: Number(activityStudent) })}>
+                <Download className="size-4" /> Download this candidate's log
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={!!sheetBatches} onOpenChange={(o) => !o && setSheetBatches(null)}>
         <DialogContent className="sm:max-w-lg">
@@ -661,6 +711,7 @@ function PasswordModeField({
   const options = [
     { value: "dob", title: "Date of birth", hint: "Password = candidate's date of birth (DDMMYYYY). Printed on the hall ticket." },
     { value: "system", title: "System generated", hint: "A random code in capitals (e.g. ABCD12J) is made for every candidate. Printed on the hall ticket." },
+    { value: "roll", title: "Roll number", hint: "Password = the candidate's roll number (given at the Verification Desk). Not printed on the hall ticket." },
     { value: "own", title: "Own password", hint: "You choose one password for the whole exam. It is not printed on the hall ticket." },
   ]
   return (

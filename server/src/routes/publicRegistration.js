@@ -136,8 +136,12 @@ router.post("/registration", requireRegistrationOn, uploadStudentFiles, asyncHan
     }
     const [regExam] = await query("SELECT id FROM registered_exams WHERE id = $1", [registeredExamId]);
     if (!regExam) throw new ApiError(400, "Please select a valid exam.");
-    const [existing] = await query("SELECT id FROM students WHERE lower(email) = lower($1)", [email.trim()]);
-    if (existing) throw new ApiError(409, "This email is already registered.");
+    // One email may apply to any number of exams, but only once for each exam.
+    const [existing] = await query(
+        "SELECT id FROM students WHERE lower(email) = lower($1) AND registered_exam_id = $2",
+        [email.trim(), regExam.id]
+    );
+    if (existing) throw new ApiError(409, "This email has already applied for this exam. You can use the same email to apply for a different exam.");
     const [centre] = await query("SELECT id FROM centres WHERE id = $1 AND status = 'active'", [centreId]);
     if (!centre) throw new ApiError(400, "Please select an active exam centre.");
 
@@ -176,7 +180,11 @@ router.get("/track/:applicationId", asyncHandler(async (req, res) => {
             hallTicketReady: row.status === "allowed" && !!row.hall_ticket_id,
             submittedAt: row.created_at,
             approvedAt: row.status === "allowed" ? row.verified_at : null,
-            hallTicketGeneratedAt: row.hall_ticket_id ? row.hall_ticket_at : null,
+            // Shown only once the application is verified; a ticket that already exists before that stays hidden.
+            // The time is never earlier than the approval, so the stages always read in order.
+            hallTicketGeneratedAt: row.status === "allowed" && row.hall_ticket_id
+                ? (row.verified_at && new Date(row.verified_at) > new Date(row.hall_ticket_at) ? row.verified_at : row.hall_ticket_at)
+                : null,
         },
     });
 }));

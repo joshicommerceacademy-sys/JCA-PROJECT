@@ -13,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
+import PdfQuestionImport from "@/components/admin/PdfQuestionImport"
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table"
@@ -52,6 +53,7 @@ export default function Questions() {
   const [questionOpen, setQuestionOpen] = React.useState(false)
   const [questionForm, setQuestionForm] = React.useState(emptyQuestionForm)
   const [activeBankFilter, setActiveBankFilter] = React.useState<string>("all")
+  const [tab, setTab] = React.useState("banks")
   const [selectedIds, setSelectedIds] = React.useState<number[]>([])
   const [importOpen, setImportOpen] = React.useState(false)
   const [importBankId, setImportBankId] = React.useState<number | null>(null)
@@ -206,7 +208,7 @@ export default function Questions() {
         <p className="text-sm text-muted-foreground">Organize questions into banks and publish them for exams</p>
       </div>
 
-      <Tabs defaultValue="banks">
+      <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="banks">Question Banks</TabsTrigger>
           <TabsTrigger value="questions">All Questions</TabsTrigger>
@@ -232,7 +234,16 @@ export default function Questions() {
                     </div>
                     <Badge variant={b.status === "published" ? "success" : "secondary"}>{b.status}</Badge>
                   </div>
-                  <CardTitle className="text-base">{b.name}</CardTitle>
+                  <CardTitle className="text-base">
+                    <button
+                      type="button"
+                      className="text-left hover:text-primary hover:underline"
+                      title="Show the questions of this bank"
+                      onClick={() => { setActiveBankFilter(String(b.id)); setSelectedIds([]); setTab("questions") }}
+                    >
+                      {b.name}
+                    </button>
+                  </CardTitle>
                   <CardDescription>{b.standard_name} · {b.subject || "General"}</CardDescription>
                 </CardHeader>
                 <CardContent className="flex items-center justify-between">
@@ -487,29 +498,40 @@ export default function Questions() {
       </Dialog>
 
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
-        <DialogContent className="sm:max-w-xl">
+        <DialogContent className="sm:max-w-3xl">
           <DialogHeader>
             <DialogTitle>Bulk Import Questions</DialogTitle>
-            <DialogDescription>
-              One question per line, fields separated by tabs (paste straight from a spreadsheet) or
-              commas: Question, Option A, Option B, Option C, Option D, Correct Answer (A-D), Marks
-              (optional), Difficulty (optional).
-            </DialogDescription>
+            <DialogDescription>Upload a PDF, or paste questions from a spreadsheet.</DialogDescription>
           </DialogHeader>
-          <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); importMutation.mutate() }}>
-            <Textarea
-              rows={10}
-              placeholder={"What is 2+2?, 3, 4, 5, 6, B, 2, easy"}
-              value={importText}
-              onChange={(e) => setImportText(e.target.value)}
-              required
-            />
-            <DialogFooter>
-              <Button type="submit" disabled={importMutation.isPending || !importText.trim()}>
-                {importMutation.isPending ? "Importing..." : "Import"}
-              </Button>
-            </DialogFooter>
-          </form>
+          <Tabs defaultValue="pdf">
+            <TabsList>
+              <TabsTrigger value="pdf">Upload PDF</TabsTrigger>
+              <TabsTrigger value="paste">Paste / CSV</TabsTrigger>
+            </TabsList>
+            <TabsContent value="pdf" className="pt-3">
+              {importBankId && <PdfQuestionImport bankId={importBankId} onDone={() => setImportOpen(false)} />}
+            </TabsContent>
+            <TabsContent value="paste" className="pt-3">
+              <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); importMutation.mutate() }}>
+                <p className="text-sm text-muted-foreground">
+                  One question per line, fields separated by tabs (paste straight from a spreadsheet) or commas: Question, Option A,
+                  Option B, Option C, Option D, Correct Answer (A-D), Marks (optional), Difficulty (optional).
+                </p>
+                <Textarea
+                  rows={10}
+                  placeholder={"What is 2+2?, 3, 4, 5, 6, B, 2, easy"}
+                  value={importText}
+                  onChange={(e) => setImportText(e.target.value)}
+                  required
+                />
+                <DialogFooter>
+                  <Button type="submit" disabled={importMutation.isPending || !importText.trim()}>
+                    {importMutation.isPending ? "Importing..." : "Import"}
+                  </Button>
+                </DialogFooter>
+              </form>
+            </TabsContent>
+          </Tabs>
         </DialogContent>
       </Dialog>
     </div>

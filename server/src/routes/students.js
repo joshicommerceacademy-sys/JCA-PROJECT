@@ -131,8 +131,11 @@ router.post(
             throw new ApiError(400, "Full name, email, phone, DOB and centre are required.");
         }
 
-        const [existing] = await query("SELECT id FROM students WHERE email = $1", [email]);
-        if (existing) throw new ApiError(409, "A student with this email is already registered.");
+        // Same rule as the public form: one application per email for each exam.
+        const [existing] = registeredExamId
+            ? await query("SELECT id FROM students WHERE lower(email) = lower($1) AND registered_exam_id = $2", [email.trim(), Number(registeredExamId)])
+            : await query("SELECT id FROM students WHERE lower(email) = lower($1) AND registered_exam_id IS NULL", [email.trim()]);
+        if (existing) throw new ApiError(409, "This email has already applied for this exam.");
 
         const defaultPassword = formatDobPassword(dob);
         const passwordHash = await bcrypt.hash(defaultPassword, 10);
@@ -174,6 +177,26 @@ router.post(
                 );
             })
             .catch((error) => console.error("Admin registration alert failed:", error.message));
+    })
+);
+
+// Change a candidate's exam password. No old password is needed - the admin simply sets a new one, so
+// it also works when the candidate has forgotten / never knew the old one. The hall ticket (when it
+// prints the password) shows the new one from now on.
+router.put(
+    "/:id/password",
+    asyncHandler(async (req, res) => {
+        const password = String(req.body.password || "").trim();
+        if (password.length < 4 || password.length > 40) {
+            throw new ApiError(400, "The new password must be 4 to 40 characters.");
+        }
+        const [student] = await query("SELECT id, exam_id, full_name FROM students WHERE id = $1", [req.params.id]);
+        if (!student) throw new ApiError(404, "Student not found.");
+        const hash = await bcrypt.hash(password, 10);
+        await query("UPDATE students SET password_hash = $1, password_custom = true, updated_at = now() WHERE id = $2", [hash, student.id]);
+        await query("UPDATE hall_tickets SET exam_password = $1 WHERE student_id = $2", [password, student.id]);
+        await logExamEvent({ examId: student.exam_id, studentId: student.id, type: "password_changed", detail: "Exam password changed by admin" });
+        res.json({ status: "success", message: `Password changed for ${student.full_name}.` });
     })
 );
 

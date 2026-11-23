@@ -355,9 +355,17 @@ router.post(
 
         // System-generated passwords are all capitals (e.g. ABCD12J): accept them whatever the
         // candidate's keyboard case is.
-        let valid = await bcrypt.compare(password, student.password_hash);
-        if (!valid && password !== String(password).toUpperCase()) {
-            valid = await bcrypt.compare(String(password).toUpperCase(), student.password_hash);
+        // "Roll number" password mode: the password is the candidate's own roll number (unless the admin
+        // set a personal password for this candidate, which always wins).
+        const [pwExam] = await query("SELECT password_mode FROM exams WHERE id = $1", [student.exam_id]);
+        let valid = false;
+        if (pwExam?.password_mode === "roll" && !student.password_custom) {
+            valid = String(password).trim().toLowerCase() === String(student.roll_number).trim().toLowerCase();
+        } else {
+            valid = await bcrypt.compare(password, student.password_hash);
+            if (!valid && password !== String(password).toUpperCase()) {
+                valid = await bcrypt.compare(String(password).toUpperCase(), student.password_hash);
+            }
         }
         if (!valid) {
             throw new ApiError(401, "Invalid roll number or password.");

@@ -16,6 +16,16 @@ export function wipeExamData() {
 
 let running = false
 
+// The heartbeat also tells the server whether the candidate used the mouse / keyboard / screen since the
+// last beat: Attendance then shows the candidate as Active (using the device) or Idle (connected, not moving).
+let lastActivityAt = 0
+if (typeof window !== "undefined") {
+  const mark = () => { lastActivityAt = Date.now() }
+  for (const type of ["mousemove", "mousedown", "keydown", "touchstart", "wheel"]) {
+    window.addEventListener(type, mark, { passive: true })
+  }
+}
+
 // While a candidate is signed in the app asks the server every few seconds whether the admin sent a
 // command to this device:
 //   restart         (Live Monitor > Restart Exam)  - the exam was stopped on the spot
@@ -25,7 +35,7 @@ export async function checkDeviceCommand(): Promise<void> {
   if (running || !localStorage.getItem("jca_student_token")) return
   running = true
   try {
-    const res = await api.get("/student/heartbeat")
+    const res = await api.get("/student/heartbeat", { params: Date.now() - lastActivityAt < 6000 ? { active: 1 } : undefined })
     const { command, examId } = res.data?.data || {}
     if (command === "restart" || command === "device_restart") {
       wipeExamData()

@@ -56,6 +56,47 @@ router.get(
     })
 );
 
+// Attendance > candidate: everything about one candidate's exam day on one page - when the roll number was
+// selected, when they logged in, when the exam was started, every reappear, the last activity, and whether
+// the device is connected and in use (Active = moving the mouse, Idle = connected but not moving it,
+// Not connected = no heartbeat for a while).
+router.get(
+    "/:studentId/details",
+    asyncHandler(async (req, res) => {
+        const [row] = await query(
+            `SELECT st.id, st.full_name, st.roll_number, st.exam_id, st.login_claimed_at AS roll_selected_at, st.login_at,
+                    st.exam_access_allowed_at AS access_at, st.marked_absent, e.name AS exam_name, e.exam_date, e.start_time,
+                    ea.started_at, ea.submitted_at, ea.submit_reason, ea.status AS attempt_status, ea.last_seen_at, ea.last_mouse_at
+             FROM students st
+             LEFT JOIN exams e ON e.id = st.exam_id
+             LEFT JOIN exam_attempts ea ON ea.student_id = st.id AND ea.exam_id = st.exam_id
+             WHERE st.id = $1`,
+            [req.params.studentId]
+        );
+        if (!row) throw new ApiError(404, "Candidate not found.");
+
+        const reappears = await query(
+            `SELECT id, reason, remaining_minutes, created_at, completed_at FROM reappear_requests
+             WHERE student_id = $1 AND exam_id = $2 ORDER BY created_at`,
+            [row.id, row.exam_id]
+        );
+
+        const now = Date.now();
+        const age = (t) => (t ? (now - new Date(t).getTime()) / 1000 : Infinity);
+        let status;
+        if (row.attempt_status === "submitted") status = "submitted";
+        else if (row.attempt_status !== "in_progress") status = "not_started";
+        else if (age(row.last_seen_at) > 20) status = "offline"; // the device beats every 5 s
+        else status = age(row.last_mouse_at) <= 15 ? "active" : "idle";
+
+        // Last activity = the most recent sign of life from the candidate's device.
+        const times = [row.last_mouse_at, row.last_seen_at, row.submitted_at].filter(Boolean).map((t) => new Date(t).getTime());
+        const lastActivity = times.length ? new Date(Math.max(...times)).toISOString() : null;
+
+        res.json({ status: "success", data: { ...row, reappears, connection_status: status, last_activity: lastActivity } });
+    })
+);
+
 // Re-enable a candidate's roll number for login. If their exam was already started this grants a
 // reappear (they resume with the time that was left); if they only selected the roll number it
 // just releases the claim. Either way the roll number shows up on the login page again.

@@ -2,6 +2,11 @@ const express = require("express");
 const { query } = require("../db/pool");
 const { asyncHandler, ApiError } = require("../utils/asyncHandler");
 const { requireAdmin } = require("../middleware/auth");
+const multer = require("multer");
+const { parsePdfQuestions } = require("../utils/pdfQuestionParser");
+
+// PDFs are read in memory only - the file itself is never stored.
+const pdfUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024 } });
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -150,6 +155,26 @@ router.post(
     })
 );
 
+// Reads the questions out of an uploaded PDF and returns them for review. Nothing is saved here: the
+// admin checks / corrects them in the preview and then imports through /bulk-import.
+router.post(
+    "/parse-pdf",
+    pdfUpload.single("file"),
+    asyncHandler(async (req, res) => {
+        if (!req.file) throw new ApiError(400, "Choose a PDF file to upload.");
+        if (req.file.buffer.slice(0, 5).toString("latin1") !== "%PDF-") throw new ApiError(400, "That file is not a PDF.");
+        let result;
+        try {
+            result = await parsePdfQuestions(req.file.buffer);
+        } catch (error) {
+            if (error.status) throw new ApiError(error.status, error.message);
+            console.error("[PDF IMPORT]", error.message);
+            throw new ApiError(422, "This PDF could not be read. It may be damaged or password-protected.");
+        }
+        res.json({ status: "success", data: result });
+    })
+);
+
 // Bulk paste/CSV import into one bank — validates each row the same way the single-question
 // POST / does, skips exact-duplicate question text instead of failing the whole batch, and
 // reports created/skipped counts (same shape as hallTickets.js's bulk-send).
@@ -181,8 +206,8 @@ router.post(
             }
 
             const [existing] = await query(
-                "SELECT id FROM questions WHERE lower(question_text) = lower($1)",
-                [questionText]
+                "SELECT id FROM questions WHERE bank_id = $1 AND lower(question_text) = lower($2)",
+                [bankId, String(questionText).trim()]
             );
             if (existing) {
                 skipped.push({ row: index + 1, reason: "An identical question already exists." });
@@ -195,7 +220,7 @@ router.post(
                      correct_answer, marks, difficulty, status, explanation)
                  VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'published', $10) RETURNING id`,
                 [
-                    bankId, questionText, optionA, optionB, optionC, optionD,
+                    bankId, String(questionText).trim(), String(optionA).trim(), String(optionB).trim(), String(optionC).trim(), String(optionD).trim(),
                     String(correctAnswer).toUpperCase(), Number(marks) || 2, difficulty || "medium",
                     explanation || null,
                 ]

@@ -1,5 +1,6 @@
 import * as React from "react"
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link } from "react-router-dom"
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { Trash2, Eye, MoreVertical, EyeOff, Search, Trophy, FileDown, Mail, ArrowLeft, ClipboardList } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
@@ -37,14 +38,22 @@ export default function Results() {
   const [selected, setSelected] = React.useState<number[]>([])
   const [confirmTarget, setConfirmTarget] = React.useState<{ type: "single"; id: number } | { type: "bulk"; ids: number[] } | null>(null)
 
+  // Search as the admin types, but only ask the server once they pause (not on every key press).
+  const [debouncedSearch, setDebouncedSearch] = React.useState("")
+  React.useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(search.trim()), 300)
+    return () => clearTimeout(t)
+  }, [search])
+
   const { data: results, isLoading } = useQuery<ExamResult[]>({
-    queryKey: ["results", { ids: selection?.ids, resultStatus, search }],
+    queryKey: ["results", { ids: selection?.ids, resultStatus, search: debouncedSearch }],
     enabled: !!selection,
+    placeholderData: keepPreviousData,
     queryFn: () =>
       adminApi.results.list({
         ...(selection ? { examIds: selection.ids.join(",") } : {}),
         ...(resultStatus !== "all" ? { resultStatus } : {}),
-        ...(search ? { search } : {}),
+        ...(debouncedSearch ? { search: debouncedSearch } : {}),
       }),
   })
 
@@ -283,7 +292,13 @@ export default function Results() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{selection.label}</h1>
+          {/* The exam name is a quiet link (no highlight, no underline): clicking it opens this exam's results editor. */}
+          <Link
+            to={`/admin/results/edit?ids=${selection.ids.join(",")}&label=${encodeURIComponent(selection.label)}`}
+            className="cursor-default text-inherit no-underline hover:no-underline"
+          >
+            <h1 className="text-2xl font-semibold tracking-tight">{selection.label}</h1>
+          </Link>
           <p className="text-sm text-muted-foreground">Results of this exam</p>
         </div>
         <Button variant="outline" onClick={() => { setSelection(null); setSelected([]) }}><ArrowLeft className="size-4" /> All exams</Button>

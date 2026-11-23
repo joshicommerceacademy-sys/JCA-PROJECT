@@ -209,13 +209,21 @@ async function buildHallTicketPdf(ticket) {
         // Exam login password: printed for "system" and "date of birth" modes (not for an admin-created one).
         const mode = ticket.password_mode || "dob";
         if (mode === "system" || mode === "dob") {
-            const examPassword = mode === "system" ? ticket.exam_password : formatDobPassword(ticket.dob);
+            // A password the admin set by hand (stored on the ticket) wins over the date of birth.
+            const examPassword = mode === "system" ? ticket.exam_password : ticket.exam_password || formatDobPassword(ticket.dob);
             if (examPassword) {
                 doc.fontSize(11).font("Helvetica-Bold").fillColor("#000000").text(
                     `Exam Login Password: ${examPassword}`,
                     labelX, doc.page.height - 112, { width: doc.page.width - 120, align: "center" }
                 );
             }
+        }
+
+        if (mode === "roll") {
+            doc.fontSize(11).font("Helvetica-Bold").fillColor("#000000").text(
+                "Exam Login Password: Your Roll Number",
+                labelX, doc.page.height - 112, { width: doc.page.width - 120, align: "center" }
+            );
         }
 
         const footerY = doc.page.height - 90;

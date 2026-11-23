@@ -1,0 +1,29 @@
+# Badal (22 Nov 2026)
+
+1. Restart Exam -> "Submitted by flag" list: tab switch / full screen exit / developer tools mule auto-submit zhalelya
+   candidate sathi "Restart Exam" button. Exam stop hot nahi toparyant. Click kelyavar exam submit zhali tithun suru hote
+   (saved answers tase, submit veli shillak vel), roll number login list madhe parat disto.
+2. Reports > Results > exam nivda > "Results of this exam" (highlight) -> navin page: candidate name + score.
+   Name var click -> navin page: sagle questions, candidate cha option + correct answer; kontahi option select kara,
+   "Save & Recalculate" -> result punha tayar hoto (negative marking sahit).
+3. Reports > Registrations: exam name var click -> navin page, tithe fakt tya exam che candidate + menu bar madhe fakt
+   "Change Candidate Password".
+4. Bug fix / smooth: Neon idle connection tutlyane server crash hoycha (pool error handler), static files cache,
+   Results search debounce, global error handler madhe code, unhandled error mule server band honar nahi.
+
+## Version 1.1.0
+5. Ek email anek exam la apply karu shakto, pan ekach exam la ekdach (schema.sql madhe badal, migrate chalvava lagel: `npm run migrate`).
+6. Sagalya student pages var exam cha header (exam logo + naav) exam page sarkha, 30% motha; (c) kadhla.
+   Exam page var photo/signature 40% mothe.
+7. Pratyek page var ujvya bajula khali version (v1.1.0). Navin upload nantar "Update" button yeto.
+   Version vadhvayla: `npm run version:bump` (kinva `-- minor`) nantar build/upload kara.
+8. Speed: pages lazy-load, gzip, cache, DB indexes.
+
+## Version 1.1.3
+- Question Bank: bank cha navavar click -> tya bank che questions.
+- Exam login password: navin option "Roll number" (password = candidate cha roll number).
+- Dashboard var live date + time.
+- Student exam pages: roll number page var khali ujvikade live time, baki exam pages var fakt date.
+- Exam Schedule: "Registered Exam" ani "Exam Schedule" donhi veglya pages.
+- Attendance: candidate nav (sadhya text sarkhe) var click -> timeline, reappear, last activity, Active/Idle/Not connected.
+  (npm run migrate lagel: exam_attempts.last_mouse_at)

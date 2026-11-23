@@ -1,0 +1,86 @@
+import * as React from "react"
+import { useLocation } from "react-router-dom"
+import { RefreshCw } from "lucide-react"
+import { formatClockDate, formatClockTime, useNow } from "@/components/common/LiveClock"
+
+// The version this browser is running (set from client/package.json at build time).
+const CURRENT_VERSION = __APP_VERSION__
+
+// Shows the version at the bottom-right of every page and, when a newer version has been uploaded to the
+// server, an "Update" button. Nothing is ever reloaded by itself: the candidate or admin presses Update
+// when it suits them (the button is hidden on the live exam screen so nobody refreshes in the middle of a paper).
+export function AppVersion() {
+  const { pathname } = useLocation()
+  const [latest, setLatest] = React.useState<string | null>(null)
+  // The version the server had when this page was opened. A person who has just opened the site never sees
+  // the Update button: it only appears when a NEWER version is uploaded while the page is already open.
+  const baseline = React.useRef<string | null>(null)
+  const [updating, setUpdating] = React.useState(false)
+
+  React.useEffect(() => {
+    let stopped = false
+    async function check() {
+      try {
+        const res = await fetch(`/version.json?t=${Date.now()}`, { cache: "no-store" })
+        if (!res.ok) return
+        const data = await res.json()
+        if (stopped || typeof data?.version !== "string") return
+        if (baseline.current === null) baseline.current = data.version
+        setLatest(data.version)
+      } catch {
+        // offline or not built yet - try again later
+      }
+    }
+    check()
+    const timer = setInterval(check, 120_000)
+    const onVisible = () => { if (document.visibilityState === "visible") check() }
+    document.addEventListener("visibilitychange", onVisible)
+    return () => { stopped = true; clearInterval(timer); document.removeEventListener("visibilitychange", onVisible) }
+  }, [])
+
+  async function update() {
+    setUpdating(true)
+    try {
+      if ("caches" in window) {
+        const keys = await caches.keys()
+        await Promise.all(keys.map((k) => caches.delete(k)))
+      }
+    } catch {
+      // ignore - the reload below fetches the fresh page anyway
+    }
+    window.location.reload()
+  }
+
+  // Candidate exam pages show today's date and the version in the corner. Up to and including the
+  // instructions page the live time is shown as well; the pages after it (summary, exam, result) have no time.
+  const onExamPages = pathname.startsWith("/student/login") || ["/student/instructions", "/student/exam-summary", "/student/exam", "/student/result"].includes(pathname)
+  const showTime = pathname.startsWith("/student/login") || pathname === "/student/instructions"
+  const now = useNow(showTime ? 1000 : 60_000)
+  const corner = onExamPages
+    ? [formatClockDate(now), showTime ? formatClockTime(now) : null, `v${CURRENT_VERSION}`].filter(Boolean).join(" · ")
+    : `v${CURRENT_VERSION}`
+
+  const hasUpdate = !!latest && baseline.current !== null && latest !== baseline.current && latest !== CURRENT_VERSION
+  const onLiveExam = pathname === "/student/exam"
+
+  return (
+    <>
+      {hasUpdate && !onLiveExam && (
+        <div className="fixed bottom-8 left-1/2 z-[60] flex max-w-[92vw] -translate-x-1/2 items-center gap-3 rounded-xl border bg-background px-4 py-2.5 shadow-lg">
+          <span className="text-sm">New update available <strong>(v{latest})</strong></span>
+          <button
+            type="button"
+            onClick={update}
+            disabled={updating}
+            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-60"
+          >
+            <RefreshCw className={updating ? "size-3.5 animate-spin" : "size-3.5"} /> {updating ? "Updating..." : "Update"}
+          </button>
+        </div>
+      )}
+      <div className="pointer-events-none fixed bottom-1 right-2 z-50 select-none text-[11px] text-muted-foreground/80" aria-label="Version">
+        {corner}
+      </div>
+    </>
+  )
+}

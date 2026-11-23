@@ -549,6 +549,8 @@ ALTER TABLE students ADD COLUMN IF NOT EXISTS last_ip_at TIMESTAMPTZ;
 ALTER TABLE students ADD COLUMN IF NOT EXISTS pending_command VARCHAR(20);
 ALTER TABLE students ADD COLUMN IF NOT EXISTS pending_command_at TIMESTAMPTZ;
 ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ;
+-- Last time the candidate moved the mouse / touched the screen / pressed a key (Attendance > candidate: Active / Idle).
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS last_mouse_at TIMESTAMPTZ;
 
 -- Public link switches (Settings > above Access Control).
 ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS registration_link_enabled BOOLEAN NOT NULL DEFAULT true;
@@ -600,3 +602,21 @@ CREATE TABLE IF NOT EXISTS exam_answer_log (
     occurred_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS idx_exam_answer_log_exam ON exam_answer_log(exam_id, occurred_at);
+
+-- An admin set this candidate's exam password by hand (Registrations > menu > Change Candidate Password).
+-- Editing the exam's password mode later does not overwrite it.
+ALTER TABLE students ADD COLUMN IF NOT EXISTS password_custom BOOLEAN NOT NULL DEFAULT false;
+
+-- ----------------------------------------------------------------
+-- One email can apply to several exams, but only once per exam
+-- (the old rule allowed an email to register just once overall).
+-- ----------------------------------------------------------------
+ALTER TABLE students DROP CONSTRAINT IF EXISTS students_email_key;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_students_email_per_exam ON students (email, registered_exam_id) WHERE registered_exam_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_students_email ON students (lower(email));
+
+-- Speed: indexes for the lists and look-ups used on almost every admin / student page.
+CREATE INDEX IF NOT EXISTS idx_students_registered_exam ON students (registered_exam_id);
+CREATE INDEX IF NOT EXISTS idx_students_exam_status ON students (exam_id, status);
+CREATE INDEX IF NOT EXISTS idx_exam_attempts_exam_status ON exam_attempts (exam_id, status);
+CREATE INDEX IF NOT EXISTS idx_hall_tickets_student ON hall_tickets (student_id, status);

@@ -15,9 +15,9 @@ const { logExamEvent } = require("../utils/eventLog");
 const { reapplyExamPasswords } = require("../utils/examPassword");
 const { buildActivityLogPdf, collectActivityRows } = require("../utils/activityLogPdf");
 
-// Exam login password mode: dob (default) | system | own (needs the password the admin typed in).
+// Exam login password mode: dob (default) | system | roll (the candidate's roll number) | own (needs the password the admin typed in).
 function parsePasswordMode(mode, ownPassword) {
-    const m = ["dob", "system", "own"].includes(mode) ? mode : "dob";
+    const m = ["dob", "system", "own", "roll"].includes(mode) ? mode : "dob";
     const own = String(ownPassword || "").trim();
     if (m === "own" && own.length < 4) {
         throw new ApiError(400, "Enter the password you want to use (at least 4 characters) for the 'Own password' option.");
@@ -213,10 +213,15 @@ router.get(
         const [exam] = await query(`${SELECT_EXAM} WHERE e.id = $1`, [req.params.id]);
         if (!exam) throw new ApiError(404, "Exam not found.");
         if (!exam.stopped_at) throw new ApiError(400, "The activity log is available after the exam batch is stopped.");
-        const rows = await collectActivityRows(exam);
-        const pdfBuffer = await buildActivityLogPdf(exam, rows);
+        // mode=all (default): one time-wise list; mode=candidates: grouped candidate by candidate;
+        // studentId=N: just that candidate's own log.
+        const only = req.query.studentId ? Number(req.query.studentId) : null;
+        const mode = only || req.query.mode === "candidates" ? "candidates" : "all";
+        const data = await collectActivityRows(exam);
+        if (only && !data.students.some((s) => s.id === only)) throw new ApiError(404, "Candidate not found in this exam batch.");
+        const pdfBuffer = await buildActivityLogPdf(exam, data, { mode, only });
         res.set("Content-Type", "application/pdf");
-        res.set("Content-Disposition", `attachment; filename="activity-log-${exam.id}.pdf"`);
+        res.set("Content-Disposition", `attachment; filename="activity-log-${exam.id}${only ? `-candidate-${only}` : mode === "candidates" ? "-candidate-wise" : ""}.pdf"`);
         res.set("Cache-Control", "no-store");
         res.send(pdfBuffer);
     })
