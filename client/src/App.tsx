@@ -44,6 +44,7 @@ const HallTickets = React.lazy(() => import("@/pages/admin/HallTickets"))
 const GenerateHallTickets = React.lazy(() => import("@/pages/admin/GenerateHallTickets"))
 const Attendance = React.lazy(() => import("@/pages/admin/Attendance"))
 const LiveMonitor = React.lazy(() => import("@/pages/admin/LiveMonitor"))
+const LiveMonitorCandidate = React.lazy(() => import("@/pages/admin/LiveMonitorCandidate"))
 const Analytics = React.lazy(() => import("@/pages/admin/Analytics"))
 const Reappear = React.lazy(() => import("@/pages/admin/Reappear"))
 const Settings = React.lazy(() => import("@/pages/admin/Settings"))
@@ -89,6 +90,7 @@ function App() {
           <Route path="/admin/attendance" element={<Attendance />} />
           <Route path="/admin/attendance/:studentId" element={<AttendanceCandidate />} />
           <Route path="/admin/live-monitor" element={<LiveMonitor />} />
+          <Route path="/admin/live-monitor/:studentId" element={<LiveMonitorCandidate />} />
           <Route path="/admin/restart-exam" element={<RestartExam />} />
           <Route path="/admin/analytics" element={<Analytics />} />
           <Route path="/admin/reappear" element={<Reappear />} />

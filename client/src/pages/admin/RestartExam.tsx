@@ -24,15 +24,6 @@ function timeLeft(c: MonitorCandidate, now: number) {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`
 }
 
-function lastActivity(c: MonitorCandidate, now: number) {
-  const at = c.last_activity_at || c.started_at
-  if (!at) return "—"
-  const diff = Math.max(0, Math.floor((now - new Date(at).getTime()) / 1000))
-  const when = new Date(at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
-  if (diff < 60) return `${when} (${diff}s ago)`
-  return `${when} (${Math.floor(diff / 60)} min ago)`
-}
-
 const FLAG_LABEL: Record<string, string> = {
   tab_switch: "Tab switched",
   fullscreen_exit: "Left full screen",
@@ -124,21 +115,19 @@ export default function RestartExam() {
                 <TableRow>
                   <TableHead>Candidate Name</TableHead>
                   <TableHead>Roll Number</TableHead>
-                  <TableHead>Last Activity</TableHead>
                   <TableHead>Time Left</TableHead>
                   <TableHead className="text-right">Restart Exam</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading && <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground">Loading...</TableCell></TableRow>}
+                {isLoading && <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">Loading...</TableCell></TableRow>}
                 {!isLoading && live.length === 0 && (
-                  <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground">No candidate is taking the exam right now.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">No candidate is taking the exam right now.</TableCell></TableRow>
                 )}
                 {live.map((c) => (
                   <TableRow key={c.id}>
-                    <TableCell className="font-medium">{c.full_name}</TableCell>
+                    <TableCell className="font-medium"><Link to={`/admin/attendance/${c.id}`} className="cursor-default text-inherit no-underline hover:no-underline">{c.full_name}</Link></TableCell>
                     <TableCell className="font-mono">{c.roll_number}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">{lastActivity(c, now)}</TableCell>
                     <TableCell className="font-mono">{timeLeft(c, now)}</TableCell>
                     <TableCell className="text-right">
                       <Button size="sm" variant="destructive" onClick={() => setTarget(c)}><RotateCcw className="size-3.5" /> Restart Exam</Button>

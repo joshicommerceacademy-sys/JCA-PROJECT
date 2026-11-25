@@ -12,6 +12,7 @@ const { deskUserId, deskLogins } = require("../utils/deskUser");
 const { submitAttempt } = require("../utils/submitAttempt");
 const { autoAssignSlots } = require("../utils/slots");
 const { logExamEvent } = require("../utils/eventLog");
+const { notify } = require("../utils/notify");
 const { reapplyExamPasswords } = require("../utils/examPassword");
 const { buildActivityLogPdf, collectActivityRows } = require("../utils/activityLogPdf");
 
@@ -351,6 +352,7 @@ router.post(
                     console.error("Auto batch allocation failed:", ticketError.message);
                 }
             }
+            notify({ type: "exam", title: "Exam scheduled", message: createdExams.length > 1 ? `${exam.name} (${createdExams.length} batches)` : exam.name, examId: exam.id });
             res.status(201).json({
                 status: "success",
                 data: exam,
@@ -462,6 +464,7 @@ router.put(
                 [password, exam.id, stopPassword]
             );
             await logExamEvent({ examId: exam.id, type: "exam_started_by_admin", detail: "Exam started by admin" });
+            notify({ type: "exam", title: "Exam started", message: exam.name, examId: exam.id });
         } else if (!exam.stop_password) {
             await query("UPDATE exams SET stop_password = $1 WHERE id = $2", [String(crypto.randomInt(100000, 1000000)), exam.id]);
         }
@@ -491,6 +494,7 @@ router.post(
         }
         await query("UPDATE exams SET status = 'completed', stopped_at = now(), updated_at = now() WHERE id = $1", [exam.id]);
         await logExamEvent({ examId: exam.id, type: "exam_stopped", detail: `Exam batch stopped by admin (${running.length} running attempt(s) submitted)` });
+        notify({ type: "exam", title: "Exam stopped", message: `${exam.name} (${running.length} running attempt(s) submitted)`, examId: exam.id });
         res.json({ status: "success", data: { stoppedAttempts: running.length } });
     })
 );

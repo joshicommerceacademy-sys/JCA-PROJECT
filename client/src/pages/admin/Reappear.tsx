@@ -1,4 +1,5 @@
 import * as React from "react"
+import { Link } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { RotateCcw, Trash2, Link2 } from "lucide-react"
@@ -134,7 +135,6 @@ export default function Reappear() {
                 <TableHead>Roll No</TableHead>
                 <TableHead>Name</TableHead>
                 <TableHead>Started</TableHead>
-                <TableHead>Last Activity</TableHead>
                 <TableHead>Answered</TableHead>
                 <TableHead>Detected Remaining</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
@@ -142,11 +142,11 @@ export default function Reappear() {
             </TableHeader>
             <TableBody>
               {eligibleLoading && (
-                <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground">Loading...</TableCell></TableRow>
+                <TableRow><TableCell colSpan={6} className="text-center text-muted-foreground">Loading...</TableCell></TableRow>
               )}
               {!eligibleLoading && candidateList.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={7} className="text-center text-muted-foreground">
+                  <TableCell colSpan={6} className="text-center text-muted-foreground">
                     No live-but-unsubmitted attempts for this exam right now.
                   </TableCell>
                 </TableRow>
@@ -154,11 +154,8 @@ export default function Reappear() {
               {candidateList.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell className="font-mono text-xs">{c.roll_number}</TableCell>
-                  <TableCell className="font-medium">{c.full_name}</TableCell>
+                  <TableCell className="font-medium"><Link to={`/admin/attendance/${c.id}`} className="cursor-default text-inherit no-underline hover:no-underline">{c.full_name}</Link></TableCell>
                   <TableCell className="text-xs text-muted-foreground">{formatDateTime(c.started_at)}</TableCell>
-                  <TableCell className="text-xs text-muted-foreground">
-                    {c.last_activity_at ? formatDateTime(c.last_activity_at) : "None yet"}
-                  </TableCell>
                   <TableCell className="text-xs text-muted-foreground">{c.answered_count}</TableCell>
                   <TableCell>
                     <Badge variant={c.window_expired ? "destructive" : "warning"}>

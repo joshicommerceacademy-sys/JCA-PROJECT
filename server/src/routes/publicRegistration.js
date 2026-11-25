@@ -1,3 +1,4 @@
+const { notify } = require("../utils/notify");
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const { query } = require("../db/pool");
@@ -134,7 +135,7 @@ router.post("/registration", requireRegistrationOn, uploadStudentFiles, asyncHan
     if (!fullName || !email || !phone || !dob || !centreId || !registeredExamId) {
         throw new ApiError(400, "Exam, full name, email, phone, date of birth and centre are required.");
     }
-    const [regExam] = await query("SELECT id FROM registered_exams WHERE id = $1", [registeredExamId]);
+    const [regExam] = await query("SELECT id, name FROM registered_exams WHERE id = $1", [registeredExamId]);
     if (!regExam) throw new ApiError(400, "Please select a valid exam.");
     // One email may apply to any number of exams, but only once for each exam.
     const [existing] = await query(
@@ -154,6 +155,10 @@ router.post("/registration", requireRegistrationOn, uploadStudentFiles, asyncHan
         [fullName.trim(), email.trim().toLowerCase(), phone.trim(), dob, gender || null, address || null, centreId, null, null, passwordHash, regExam.id, applicationId]
     );
     await saveStudentUploads(student.id, req.files);
+    notify({
+        type: "registration", title: "New registration", message: `${fullName.trim()} applied for ${regExam.name}`,
+        studentId: student.id, studentName: fullName.trim(),
+    });
     autoAssignSlots(regExam.id).catch((error) => console.error("Auto batch allocation failed:", error.message));
     res.status(201).json({ status: "success", message: "Registration submitted. The academy will verify your registration.", data: student });
 }));

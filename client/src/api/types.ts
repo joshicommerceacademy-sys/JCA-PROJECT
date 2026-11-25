@@ -211,8 +211,28 @@ export interface AttendanceDetails {
   attempt_status: "in_progress" | "submitted" | null
   marked_absent: boolean
   last_activity: string | null
-  connection_status: "not_started" | "active" | "idle" | "offline" | "submitted"
+  ip_address: string | null
+  seat_number: string | null
+  ends_at: string | null
+  internet_on: boolean | null
+  mouse_active: boolean | null
+  answered_count: number
+  total_questions: number | null
+  suspicious: { id: number; event_type: "suspicious_warning" | "suspicious_flagged"; detail: string | null; occurred_at: string }[]
   reappears: { id: number; reason: string | null; remaining_minutes: number | null; created_at: string; completed_at: string | null }[]
+}
+
+export interface AdminNotification {
+  id: number
+  type: "registration" | "exam" | "suspicious"
+  title: string
+  message: string | null
+  student_id: number | null
+  exam_id: number | null
+  student_name: string | null
+  roll_number: string | null
+  read_at: string | null
+  created_at: string
 }
 
 export interface HallTicket {
@@ -289,6 +309,9 @@ export interface MonitorCandidate {
   ip_address: string | null
   seat_number?: string | null
   last_activity_at?: string | null
+  // Live Monitor: device reported in the last 20 s / mouse-keyboard-touch used in the last 15 s
+  internet_on?: boolean | null
+  mouse_active?: boolean | null
   has_reappear?: boolean
   reappear_minutes?: number | null
   force_stopped_at?: string | null

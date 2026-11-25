@@ -31,6 +31,9 @@ router.get(
                     EXISTS (SELECT 1 FROM reappear_requests rr WHERE rr.student_id = st.id AND rr.exam_id = st.exam_id AND rr.status = 'pending') AS has_reappear,
                     (SELECT rr.remaining_minutes FROM reappear_requests rr WHERE rr.student_id = st.id AND rr.exam_id = st.exam_id AND rr.status = 'pending' ORDER BY rr.id DESC LIMIT 1) AS reappear_minutes,
                     ea.force_stopped_at,
+                    -- Live Monitor: the device reports every 5 s. Internet = a recent report; Active = recent mouse / keyboard / touch.
+                    (ea.status = 'in_progress' AND ea.last_seen_at > now() - interval '20 seconds') AS internet_on,
+                    (ea.status = 'in_progress' AND ea.last_mouse_at > now() - interval '15 seconds') AS mouse_active,
                     CASE WHEN ea.force_stopped_at IS NOT NULL THEN GREATEST(1, CEIL(EXTRACT(EPOCH FROM (ea.ends_at - ea.force_stopped_at)) / 60))::int END AS frozen_minutes,
                     (SELECT COUNT(*) FROM exam_attempt_answers a WHERE a.attempt_id = ea.id) AS answered_count
              FROM students st

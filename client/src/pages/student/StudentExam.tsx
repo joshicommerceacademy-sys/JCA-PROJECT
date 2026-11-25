@@ -268,6 +268,7 @@ export default function StudentExam() {
       if (document.hidden && attempt && !submittingRef.current) {
         tabHideCount.current += 1
         if (tabHideCount.current <= maxWarnings) {
+          studentApi.reportSecurityEvent("tab_switch")
           setShowResumeScreen(true)
         } else {
           submit("tab_switch")
@@ -288,6 +289,7 @@ export default function StudentExam() {
       if (!document.fullscreenElement && attempt && !submittingRef.current && !document.hidden && !showResumeScreen) {
         fullscreenExitCount.current += 1
         if (fullscreenExitCount.current <= maxWarnings) {
+          studentApi.reportSecurityEvent("fullscreen_exit")
           setShowResumeScreen(true)
         } else {
           submit("fullscreen_exit")
@@ -503,24 +505,24 @@ export default function StudentExam() {
   return (
     <div className="flex h-svh flex-col overflow-hidden bg-muted/30 select-none no-callout">
       <ExamBrand name={attempt.exam.name} logoUrl={attempt.exam.logoUrl} />
-      <header className="flex items-center justify-between border-b bg-background px-4 py-2 sm:px-6">
-        <div className="flex items-center gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b bg-background px-3 py-2 sm:px-6">
+        <div className="flex min-w-0 max-w-full items-center gap-2 sm:gap-3">
           {attempt.exam.showPhotoSignature && attempt.student.photoUrl && (
             // Box takes the photo's own proportions, so there is no empty white space around it.
-            <img src={attempt.student.photoUrl} alt="Candidate photo" className="h-[78px] w-auto max-w-[90px] rounded border object-cover" />
+            <img src={attempt.student.photoUrl} alt="Candidate photo" className="h-14 w-auto max-w-[64px] shrink-0 rounded border object-cover sm:h-[78px] sm:max-w-[90px]" />
           )}
-          <div>
-            <p className="text-sm font-semibold leading-tight">{attempt.student.fullName}</p>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold leading-tight">{attempt.student.fullName}</p>
             <p className="text-xs font-mono leading-tight">{attempt.student.rollNumber}</p>
           </div>
           {attempt.exam.showPhotoSignature && attempt.student.signatureUrl && (
-            <img src={attempt.student.signatureUrl} alt="Candidate signature" className="h-14 w-auto max-w-[180px] rounded border bg-white object-fill" />
+            <img src={attempt.student.signatureUrl} alt="Candidate signature" className="h-10 w-auto max-w-[110px] shrink-0 rounded border bg-white object-fill sm:h-14 sm:max-w-[180px]" />
           )}
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end sm:gap-3">
         <div
           className={cn(
-            "flex items-center gap-2 rounded-xl border-2 px-4 py-1.5 font-mono text-lg font-bold shadow-sm transition-colors",
+            "flex items-center gap-2 rounded-xl border-2 px-3 py-1 font-mono text-base font-bold shadow-sm transition-colors sm:px-4 sm:py-1.5 sm:text-lg",
             remaining <= 60
               ? "animate-pulse border-destructive bg-destructive/10 text-destructive"
               : remaining <= 300
@@ -541,7 +543,7 @@ export default function StudentExam() {
         {!isOnline && <WifiOff className="size-5 shrink-0 text-destructive" aria-label="Offline" />}
       </header>
 
-      <div className="flex flex-1 flex-col gap-3 overflow-y-auto sm:flex-row sm:gap-4 sm:overflow-hidden p-3 sm:p-4">
+      <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-3 pb-10 sm:flex-row sm:gap-4 sm:overflow-hidden sm:p-4 sm:pb-4">
         <aside className="flex w-full shrink-0 flex-col sm:w-56 sm:overflow-y-auto sm:no-scrollbar lg:w-64">
           <Card className="flex flex-col p-3 sm:p-4">
             {sections.length > 1 && (

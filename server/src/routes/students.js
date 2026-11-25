@@ -8,6 +8,7 @@ const { saveStudentUploads } = require("../utils/studentFiles");
 const { assignSeat, releaseSeat } = require("../utils/seats");
 const { releaseRollClaim, grantReappear } = require("../utils/grantReappear");
 const { logExamEvent } = require("../utils/eventLog");
+const { notify } = require("../utils/notify");
 const { isDeskClosed, isDeskNotOpen, deskWindow } = require("../utils/deskUser");
 const { autoAssignSlots } = require("../utils/slots");
 const { generateHallTickets } = require("../utils/hallTicketGenerator");
@@ -158,25 +159,12 @@ router.post(
             data: { ...student, defaultPassword },
         });
 
-        // The student-facing welcome email is deliberately not sent here — credentials are shown
-        // to the admin on-screen instead, and the hall ticket (with a PDF) is only ever emailed
-        // manually from the Hall Ticket page. The admin alert itself is gated by the Settings
-        // page's "Email admins on new registration" toggle.
-        getSettings()
-            .then((settings) => {
-                if (!settings.registration_alert_enabled) return;
-                return query("SELECT email FROM admin_users").then((admins) =>
-                    sendMailBatch(admins, (admin) =>
-                        sendMail({
-                            to: admin.email,
-                            subject: `New Student Registration Pending Verification — ${fullName}`,
-                            html: adminNewRegistrationEmailHtml({ fullName, email, phone }),
-                            type: "admin_new_registration",
-                        })
-                    )
-                );
-            })
-            .catch((error) => console.error("Admin registration alert failed:", error.message));
+        // No email is sent for a new registration (only the hall ticket is ever emailed, after verification).
+        // The admin sees it in the notification bell on the Dashboard instead.
+        notify({
+            type: "registration", title: "New registration", message: `${fullName} registered`,
+            studentId: student.id, studentName: fullName,
+        });
     })
 );
 

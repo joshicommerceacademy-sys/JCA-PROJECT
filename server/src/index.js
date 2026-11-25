@@ -72,6 +72,7 @@ app.use("/api/admin/hall-tickets", require("./routes/hallTickets"));
 app.use("/api/admin/dashboard", require("./routes/dashboard"));
 app.use("/api/admin/attendance", require("./routes/attendance"));
 app.use("/api/admin/monitor", require("./routes/monitor"));
+app.use("/api/admin/notifications", require("./routes/notifications"));
 app.use("/api/admin/analytics", require("./routes/analytics"));
 app.use("/api/admin/reappear", require("./routes/reappear"));
 app.use("/api/admin/settings", require("./routes/settings"));
@@ -181,6 +182,7 @@ app.listen(PORT, "0.0.0.0", () => {
     console.log(`Server:   http://localhost:${PORT}`);
     console.log(`Health:   http://localhost:${PORT}/api/health`);
     console.log("==============================================");
-    scheduleExamReminderJob();
+    // Emails are turned off except the hall ticket sent after verification, so the 5-day reminder mail no longer runs.
+    // scheduleExamReminderJob();
     scheduleExpiredAttemptJob();
 });

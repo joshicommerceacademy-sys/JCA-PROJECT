@@ -104,6 +104,9 @@ export const studentApi = {
     unwrap<{ accessPassword: string }>(api.get("/student/login/exam-password", { params: { examId } })),
   verifyExamPassword: (password: string) => api.post("/student/verify-exam-password", { password }),
   instructions: () => unwrap<StudentInstructions>(api.get("/student/instructions")),
+  // Tells the admin (bell + Attendance page) that the candidate did something suspicious; fire and forget.
+  reportSecurityEvent: (reason: "tab_switch" | "fullscreen_exit" | "devtools") =>
+    api.post("/student/attempt/security-event", { reason }).catch(() => undefined),
   startAttempt: () => unwrap<AttemptStart>(api.post("/student/attempt/start")),
   saveAnswer: (questionId: number, selectedOption: string) =>
     api.put("/student/attempt/answer", { questionId, selectedOption }),

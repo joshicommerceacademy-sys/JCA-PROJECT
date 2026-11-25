@@ -620,3 +620,22 @@ CREATE INDEX IF NOT EXISTS idx_students_registered_exam ON students (registered_
 CREATE INDEX IF NOT EXISTS idx_students_exam_status ON students (exam_id, status);
 CREATE INDEX IF NOT EXISTS idx_exam_attempts_exam_status ON exam_attempts (exam_id, status);
 CREATE INDEX IF NOT EXISTS idx_hall_tickets_student ON hall_tickets (student_id, status);
+
+-- ----------------------------------------------------------------
+-- Dashboard notification bell: new registration, exam started / stopped / scheduled, suspicious activity.
+-- Shared by all admins (read_at is set when any admin opens the bell).
+-- ----------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS admin_notifications (
+    id SERIAL PRIMARY KEY,
+    type VARCHAR(20) NOT NULL,
+    title VARCHAR(200) NOT NULL,
+    message TEXT,
+    student_id INTEGER REFERENCES students(id) ON DELETE SET NULL,
+    exam_id INTEGER REFERENCES exams(id) ON DELETE SET NULL,
+    student_name VARCHAR(150),
+    roll_number VARCHAR(50),
+    read_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_admin_notifications_created ON admin_notifications (created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_exam_event_log_student ON exam_event_log (student_id, event_type);

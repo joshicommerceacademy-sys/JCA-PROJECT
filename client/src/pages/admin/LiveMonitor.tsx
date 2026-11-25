@@ -1,7 +1,7 @@
 import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { useNavigate } from "react-router-dom"
+import { Link, useNavigate, useSearchParams } from "react-router-dom"
 import {
   Users, PlayCircle, CheckCircle2, Flag, Radio, Search, ArrowUp, ArrowDown, ArrowUpDown, OctagonAlert, RotateCcw,
 } from "lucide-react"
@@ -89,7 +89,10 @@ export default function LiveMonitor() {
   })
   const showIpColumn = !!settings?.ip_capture_enabled
   const navigate = useNavigate()
-  const [examId, setExamId] = React.useState<string>("")
+  // The selected exam lives in the URL (?exam=12), so Back from a candidate's page returns to the same exam.
+  const [searchParams, setSearchParams] = useSearchParams()
+  const examId = searchParams.get("exam") || ""
+  const setExamId = React.useCallback((value: string) => setSearchParams({ exam: value }, { replace: true }), [setSearchParams])
   const [now, setNow] = React.useState(() => Date.now())
   const [search, setSearch] = React.useState("")
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("all")
@@ -114,7 +117,7 @@ export default function LiveMonitor() {
   React.useEffect(() => {
     if (examId || sortedExams.length === 0) return
     setExamId(String(sortedExams[0].id))
-  }, [sortedExams, examId])
+  }, [sortedExams, examId, setExamId])
 
   const { data, isLoading } = useQuery<MonitorData>({
     queryKey: ["monitor", examId],
@@ -313,19 +316,21 @@ export default function LiveMonitor() {
                 <TableHead><SortButton label="Progress" active={sortKey === "progress"} dir={sortDir} onClick={() => toggleSort("progress")} /></TableHead>
                 <TableHead><SortButton label="Time Left" active={sortKey === "time_left"} dir={sortDir} onClick={() => toggleSort("time_left")} /></TableHead>
                 <TableHead>Flag</TableHead>
+                <TableHead>Activity</TableHead>
+                <TableHead>Internet</TableHead>
                 {showIpColumn && <TableHead>IP Address</TableHead>}
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {isLoading && (
-                <TableRow><TableCell colSpan={showIpColumn ? 9 : 8} className="text-center text-muted-foreground">Loading...</TableCell></TableRow>
+                <TableRow><TableCell colSpan={showIpColumn ? 11 : 10} className="text-center text-muted-foreground">Loading...</TableCell></TableRow>
               )}
               {!isLoading && list.length === 0 && (
-                <TableRow><TableCell colSpan={showIpColumn ? 9 : 8} className="text-center text-muted-foreground">No allowed candidates for this exam yet.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={showIpColumn ? 11 : 10} className="text-center text-muted-foreground">No allowed candidates for this exam yet.</TableCell></TableRow>
               )}
               {!isLoading && list.length > 0 && visible.length === 0 && (
-                <TableRow><TableCell colSpan={showIpColumn ? 9 : 8} className="text-center text-muted-foreground">No candidates match this search/filter.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={showIpColumn ? 11 : 10} className="text-center text-muted-foreground">No candidates match this search/filter.</TableCell></TableRow>
               )}
               {visible.map((c) => {
                 const status = statusOf(c, now)
@@ -334,7 +339,10 @@ export default function LiveMonitor() {
                 return (
                   <TableRow key={c.id}>
                     <TableCell className="font-mono text-xs">{c.roll_number}</TableCell>
-                    <TableCell className="font-medium">{c.full_name}</TableCell>
+                    <TableCell className="font-medium">
+                      {/* Plain-looking on purpose: clicking the name opens the candidate's live details page. */}
+                      <Link to={`/admin/live-monitor/${c.id}`} className="cursor-default text-inherit no-underline hover:no-underline">{c.full_name}</Link>
+                    </TableCell>
                     <TableCell>{c.centre_name || "—"}</TableCell>
                     <TableCell>
                       {status === "submitted" && <Badge variant="success">Submitted</Badge>}
@@ -363,6 +371,22 @@ export default function LiveMonitor() {
                       ) : (
                         "—"
                       )}
+                    </TableCell>
+                    {/* Activity: using the mouse / keyboard / screen right now (Active) or connected but not touching it (Idle). */}
+                    <TableCell>
+                      {status === "in_progress" && c.internet_on
+                        ? (c.mouse_active ? <Badge variant="success">Active</Badge> : <Badge variant="warning">Idle</Badge>)
+                        : "—"}
+                    </TableCell>
+                    {/* Internet: green + Active while the candidate's device is reporting, red + Deactive when it is not. */}
+                    <TableCell>
+                      {status === "in_progress" ? (
+                        c.internet_on ? (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-green-600"><span className="size-2.5 rounded-full bg-green-500 shadow-[0_0_0_3px_rgba(34,197,94,0.25)]" />Active</span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-600"><span className="size-2.5 rounded-full bg-red-500 shadow-[0_0_0_3px_rgba(239,68,68,0.25)]" />Deactive</span>
+                        )
+                      ) : "—"}
                     </TableCell>
                     {showIpColumn && (
                       <TableCell className="font-mono text-xs text-muted-foreground">{c.ip_address || "—"}</TableCell>

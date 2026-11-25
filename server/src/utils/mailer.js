@@ -1,5 +1,10 @@
 const crypto = require("crypto");
 const { query } = require("../db/pool");
+const { ApiError } = require("./asyncHandler");
+
+// The ONLY email this system sends is the hall ticket (automatically after a candidate is verified, or from the
+// Hall Ticket page). Every other kind of email is refused here, in one place.
+const ALLOWED_EMAIL_TYPES = new Set(["hall_ticket"]);
 
 function requiredGoogleConfig() {
     const missing = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN", "GMAIL_USER"]
@@ -96,6 +101,9 @@ async function logEmail({ recipient, subject, type, status, error }) {
 }
 
 async function sendMail({ to, subject, html, attachments, type = "generic" }) {
+    if (!ALLOWED_EMAIL_TYPES.has(type)) {
+        throw new ApiError(403, "Email sending is turned off. The only email sent is the hall ticket, automatically after a candidate is verified.");
+    }
     try {
         const accessToken = await getAccessToken();
         const raw = buildRawMessage({ to, subject, html, attachments });
@@ -132,6 +140,8 @@ async function sendMailBatch(items, sendFn, delayMs = Number(process.env.MAIL_SE
             await sendFn(item);
             results.succeeded.push(item);
         } catch (error) {
+            // Emails turned off: stop at once instead of failing (and waiting) for every candidate.
+            if (error.status === 403 && /turned off/.test(error.message)) throw error;
             console.error(`Mail failed for ${item.email || item.to}:`, error.message);
             results.failed.push({ item, error: error.message });
         }

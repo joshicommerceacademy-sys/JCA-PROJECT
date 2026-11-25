@@ -27,3 +27,19 @@
 - Exam Schedule: "Registered Exam" ani "Exam Schedule" donhi veglya pages.
 - Attendance: candidate nav (sadhya text sarkhe) var click -> timeline, reappear, last activity, Active/Idle/Not connected.
   (npm run migrate lagel: exam_attempts.last_mouse_at)
+
+## Version 1.1.5
+- Dashboard: date/time shejari notification bell (new registration, exam, suspicious activity). Suspicious madhe nav + roll number.
+- Email: fakt hall ticket (verify nantar automatic / Hall Ticket page). Baki sagle email band (mailer.js madhe ek thikani).
+  Registration alert mail ani 5-divsancha reminder mail band.
+- Suspicious activity: tab switch / full screen exit / dev tools - warning ani auto-submit donhi record. Attendance > candidate page var disto.
+- Live Monitor: Activity (Active/Idle) ani Internet (green Active / red Deactive) columns. Attendance candidate page madhun connection kadhla.
+- Last Activity column Reappear ani Restart Exam list madhun kadhla; nav var click kelyavar candidate page madhe distey.
+- Candidate page var "Answers given: n of total".
+- Mobile: exam page header wrap (seat number disto), version label pill, photo/signature adjust.
+  npm run migrate lagel (admin_notifications table).
+
+## Version 1.1.6
+- Live Monitor: candidate cha nav (sadhya text sarkhe) var click -> navin page: Activity (Active/Idle), Internet (green Active / red Deactive),
+  roll number selected, logged in, exam started, reappear, last activity, submit time + reason, IP address, seat, answers given, suspicious activity.
+- Live Monitor madhe nivdlela exam URL madhe rahto (Back kelyavar tochya exam var parat).

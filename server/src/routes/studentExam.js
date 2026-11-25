@@ -10,6 +10,8 @@ const { mergeAnswers } = require("../utils/attemptSync");
 const { captureIp } = require("../utils/clientIp");
 const { getSeatIndex, blockForSeat } = require("../utils/attemptQuestions");
 const { logAnswers } = require("../utils/answerLog");
+const { logExamEvent } = require("../utils/eventLog");
+const { notify } = require("../utils/notify");
 
 // Restart Exam stopped this candidate's exam on the spot; nothing more is accepted until an admin
 // grants Reappear (which clears the stop).
@@ -397,6 +399,39 @@ router.put(
     })
 );
 
+// Suspicious activity (tab switch / left full screen / developer tools). Every warning and every flagged
+// auto-submit is recorded for the candidate's Attendance page and shown in the Dashboard notification bell
+// with the candidate's name and roll number.
+const SUSPICIOUS_LABEL = {
+    tab_switch: "Switched tab / left the exam window",
+    fullscreen_exit: "Exited full screen",
+    devtools: "Tried to open developer tools",
+};
+async function recordSuspicious(studentId, reason, flagged) {
+    if (!SUSPICIOUS_LABEL[reason]) return;
+    const [st] = await query("SELECT id, full_name, roll_number, exam_id FROM students WHERE id = $1", [studentId]);
+    if (!st) return;
+    const label = SUSPICIOUS_LABEL[reason];
+    await logExamEvent({
+        examId: st.exam_id, studentId: st.id, type: flagged ? "suspicious_flagged" : "suspicious_warning",
+        detail: flagged ? `${label} - exam auto-submitted` : `${label} - warning shown`,
+    });
+    await notify({
+        type: "suspicious", title: "Suspicious activity", examId: st.exam_id, studentId: st.id,
+        studentName: st.full_name, rollNumber: st.roll_number,
+        message: flagged ? `${label} - exam auto-submitted` : `${label} - warning shown`,
+        dedupeMinutes: flagged ? 0 : 1,
+    });
+}
+
+router.post(
+    "/attempt/security-event",
+    asyncHandler(async (req, res) => {
+        await recordSuspicious(req.student.id, req.body && req.body.reason, false);
+        res.json({ status: "success" });
+    })
+);
+
 router.post(
     "/attempt/submit",
     asyncHandler(async (req, res) => {
@@ -424,6 +459,9 @@ router.post(
         // while offline is lost.
         await mergeAnswers(attempt, exam, answers);
         const updated = await submitAttempt(attempt, exam, submitReason);
+        if (["tab_switch", "devtools", "fullscreen_exit"].includes(submitReason)) {
+            recordSuspicious(req.student.id, submitReason, true).catch((error) => console.error("[SUSPICIOUS]", error.message));
+        }
 
         // Result emails are deliberately not sent here - the admin sends them manually (with a
         // full answer-sheet PDF attached) from the Results page once results are ready to release.

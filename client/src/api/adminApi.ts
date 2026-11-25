@@ -2,12 +2,16 @@ import { api } from "./client"
 import type {
   Centre, Standard, Exam, Student, QuestionBank, Question, ExamResult, HallTicket, DashboardStats,
   AttendanceRow, ReappearRequest, ReappearEligibleCandidate, MonitorData, ExamAnalytics, BatchAnalytics,
-  AppSettings, CentreLab, RegisteredExam, ResultEditData, AttendanceDetails,
+  AppSettings, CentreLab, RegisteredExam, ResultEditData, AttendanceDetails, AdminNotification,
 } from "./types"
 
 const unwrap = <T,>(promise: Promise<{ data: { data: T } }>) => promise.then((res) => res.data.data)
 
 export const adminApi = {
+  notifications: {
+    list: () => unwrap<{ items: AdminNotification[]; unread: number }>(api.get("/admin/notifications")),
+    readAll: () => api.post("/admin/notifications/read-all"),
+  },
   dashboardStats: () => unwrap<DashboardStats>(api.get("/admin/dashboard/stats")),
 
   centres: {

@@ -78,7 +78,11 @@ export function AppVersion() {
           </button>
         </div>
       )}
-      <div className="pointer-events-none fixed bottom-1 right-2 z-50 select-none text-[11px] text-muted-foreground/80" aria-label="Version">
+      <div
+        className="pointer-events-none fixed right-2 z-[70] max-w-[96vw] select-none truncate rounded-md border bg-background/90 px-2 py-0.5 text-[11px] font-medium text-foreground/70 shadow-sm backdrop-blur"
+        style={{ bottom: "max(0.25rem, env(safe-area-inset-bottom))" }}
+        aria-label="Version"
+      >
         {corner}
       </div>
     </>
