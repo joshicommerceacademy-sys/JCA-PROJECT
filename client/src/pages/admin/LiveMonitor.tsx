@@ -91,7 +91,7 @@ export default function LiveMonitor() {
   const navigate = useNavigate()
   // The selected exam lives in the URL (?exam=12), so Back from a candidate's page returns to the same exam.
   const [searchParams, setSearchParams] = useSearchParams()
-  const examId = searchParams.get("exam") || ""
+  const examId = searchParams.get("exam") || searchParams.get("examId") || ""
   const setExamId = React.useCallback((value: string) => setSearchParams({ exam: value }, { replace: true }), [setSearchParams])
   const [now, setNow] = React.useState(() => Date.now())
   const [search, setSearch] = React.useState("")

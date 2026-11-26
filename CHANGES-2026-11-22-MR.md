@@ -43,3 +43,16 @@
 - Live Monitor: candidate cha nav (sadhya text sarkhe) var click -> navin page: Activity (Active/Idle), Internet (green Active / red Deactive),
   roll number selected, logged in, exam started, reappear, last activity, submit time + reason, IP address, seat, answers given, suspicious activity.
 - Live Monitor madhe nivdlela exam URL madhe rahto (Back kelyavar tochya exam var parat).
+
+## Version 1.1.7
+- Device IP: device (Mobile/Laptop, model, OS, browser) + local IP (jar browser deto) - Live Monitor candidate page var. Public IP vegla.
+- Last activity = candidate cha last click/key/touch/answer (5-second heartbeat nahi).
+- Hall ticket PDF: text photo khali jat nahi, instructions QR khali, font auto-fit; (c) kadhla.
+- Registrations: "Exam Password" column (hall ticket tayar nasel tar "-").
+- Notifications: pahilyavar (bell band kelyavar) delete.
+- Suspicious activity: question number (Question N) notification + Attendance page var.
+- Dashboard / Live Exam: exam khara start kelyachi vel seconds sahit (02:30:05); first candidate started pan seconds sahit.
+- Exam page: screen wake lock (screen auto-off / dim hot nahi) - fakt exam chalu asatana.
+- Verification Desk: Select Roll Number (roll + nav, type karun filter), photo/sign/Seat Allocated + Allow/Disallow;
+  allow nantar roll number list madhun jato; search madhun kontahi candidate open; allowed asel tar fakt seat disto.
+  npm run migrate lagel (last_click_at, device_info, local_ip).

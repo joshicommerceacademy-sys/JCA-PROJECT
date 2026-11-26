@@ -20,11 +20,13 @@ router.get(
     })
 );
 
+// A notification disappears for good as soon as it has been seen: the bell sends the ids it showed.
 router.post(
-    "/read-all",
+    "/seen",
     asyncHandler(async (req, res) => {
-        await query("UPDATE admin_notifications SET read_at = now() WHERE read_at IS NULL");
-        // Keep the table small: anything older than 30 days is dropped.
+        const ids = Array.isArray(req.body && req.body.ids) ? req.body.ids.map(Number).filter(Number.isInteger) : [];
+        if (ids.length) await query("DELETE FROM admin_notifications WHERE id = ANY($1::int[])", [ids]);
+        // Housekeeping: anything older than 30 days is dropped even if nobody opened it.
         await query("DELETE FROM admin_notifications WHERE created_at < now() - interval '30 days'");
         res.json({ status: "success" });
     })

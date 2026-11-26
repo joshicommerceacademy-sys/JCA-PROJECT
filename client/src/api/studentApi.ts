@@ -105,16 +105,17 @@ export const studentApi = {
   verifyExamPassword: (password: string) => api.post("/student/verify-exam-password", { password }),
   instructions: () => unwrap<StudentInstructions>(api.get("/student/instructions")),
   // Tells the admin (bell + Attendance page) that the candidate did something suspicious; fire and forget.
-  reportSecurityEvent: (reason: "tab_switch" | "fullscreen_exit" | "devtools") =>
-    api.post("/student/attempt/security-event", { reason }).catch(() => undefined),
+  reportDevice: (device: string, localIp: string | null) => api.post("/student/attempt/device", { device, localIp }).catch(() => undefined),
+  reportSecurityEvent: (reason: "tab_switch" | "fullscreen_exit" | "devtools", questionNumber?: number) =>
+    api.post("/student/attempt/security-event", { reason, questionNumber }).catch(() => undefined),
   startAttempt: () => unwrap<AttemptStart>(api.post("/student/attempt/start")),
   saveAnswer: (questionId: number, selectedOption: string) =>
     api.put("/student/attempt/answer", { questionId, selectedOption }),
   // Pushes answers that were recorded while the connection was down.
   syncAnswers: (answers: Record<number, string>) => api.put("/student/attempt/answers", { answers }),
   // Every answer held on the device goes in with the submit, so nothing recorded offline is lost.
-  submitAttempt: (reason: string, answers?: Record<number, string>) =>
-    unwrap<AttemptResult>(api.post("/student/attempt/submit", { reason, answers })),
+  submitAttempt: (reason: string, answers?: Record<number, string>, questionNumber?: number) =>
+    unwrap<AttemptResult>(api.post("/student/attempt/submit", { reason, answers, questionNumber })),
   // Selecting + submitting a roll number claims it; throws a 409 (ROLL_ALREADY_SELECTED) if taken.
   claimRoll: (examId: string, rollNumber: string, sessionId: string) =>
     unwrap<{ rollNumber: string; claimedAt: string }>(api.post("/student/login/claim", { examId, rollNumber, sessionId })),

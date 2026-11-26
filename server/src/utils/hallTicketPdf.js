@@ -78,11 +78,9 @@ async function buildHallTicketPdf(ticket) {
 
         doc.rect(40, 40, doc.page.width - 80, doc.page.height - 80).stroke("#cccccc");
 
-        // JCA logo with a copyright mark, top-left of the header.
+        // JCA logo, top-left of the header.
         if (fs.existsSync(LOGO_PATH)) {
             doc.image(LOGO_PATH, 60, 56, { width: 80 });
-            doc.fontSize(9).font("Helvetica").fillColor("#555555").text("©", 142, 58, { lineBreak: false });
-            doc.fillColor("#000000");
         }
 
         doc.fontSize(18).font("Helvetica-Bold").text("Joshi's Commerce Academy", 0, 70, { align: "center" });
@@ -91,9 +89,9 @@ async function buildHallTicketPdf(ticket) {
         doc.moveTo(60, 120).lineTo(doc.page.width - 60, 120).stroke("#cccccc");
 
         const labelX = 70;
-        const valueX = 220;
+        const valueX = 190;
         let y = 145;
-        const rowGap = 22;
+        const rowGap = 20;
 
         const endTime = addMinutes(ticket.start_time, ticket.duration_minutes);
         const rows = [
@@ -108,14 +106,15 @@ async function buildHallTicketPdf(ticket) {
             ["Hall Ticket No.", ticket.hall_ticket_number],
         ];
 
-        const valueWidth = 210;
+        // The photo box starts at x = page width - 190 (405): keep every value left of it.
+        const valueWidth = doc.page.width - 190 - 14 - valueX;
         doc.fontSize(11);
         for (const [label, value] of rows) {
             // City's value (city + full address) can run to multiple lines, unlike every other
             // row here — advance by the value's actual rendered height (never less than the
             // usual rowGap) so a long value never overlaps the row below it.
             const valueHeight = doc.heightOfString(String(value), { width: valueWidth });
-            doc.font("Helvetica-Bold").text(label, labelX, y, { width: 140 });
+            doc.font("Helvetica-Bold").text(label, labelX, y, { width: valueX - labelX - 6 });
             doc.font("Helvetica").text(String(value), valueX, y, { width: valueWidth });
             y += Math.max(rowGap, valueHeight + 6);
         }
@@ -170,15 +169,32 @@ async function buildHallTicketPdf(ticket) {
         });
         doc.fillColor("#000000");
 
-        y += 10;
+        // Never start the lower part beside the photo / signature / QR column.
+        y = Math.max(y + 10, qrY + qrSize + 26);
+
+        const textW = doc.page.width - 140;
+        const loginLink = studentLoginLink(ticket.exam_id);
+        const instructionLines = TICKET_INSTRUCTIONS.map((t) => `•  ${t}`);
+        const stepLines = loginSteps(loginLink).map((t, i) => `${i + 1}.  ${t}`);
+        const signatureLineY = doc.page.height - 130;
+        // Each heading block costs: gap 10 + rule + gap 14 + heading 13 + gap 18 (about 56).
+        const headingsCost = 2 * 56;
+        // Pick the largest body text size (9 down to 7) whose instructions + login steps still fit above the signature lines.
+        let bodySize = 9;
+        for (; bodySize > 7; bodySize -= 0.5) {
+            doc.fontSize(bodySize).font("Helvetica");
+            const body = [...instructionLines, ...stepLines].reduce((sum, line) => sum + doc.heightOfString(line, { width: textW }) + 3, 0);
+            if (y + headingsCost + body <= signatureLineY - 14) break;
+        }
+
         doc.moveTo(60, y).lineTo(doc.page.width - 60, y).stroke("#cccccc");
         y += 14;
         doc.fontSize(11).font("Helvetica-Bold").text("Instructions", labelX, y);
         y += 18;
-        doc.fontSize(9).font("Helvetica");
-        for (const instr of TICKET_INSTRUCTIONS) {
-            doc.text(`•  ${instr}`, labelX, y, { width: doc.page.width - 140 });
-            y += doc.heightOfString(`•  ${instr}`, { width: doc.page.width - 140 }) + 4;
+        doc.fontSize(bodySize).font("Helvetica");
+        for (const line of instructionLines) {
+            doc.text(line, labelX, y, { width: textW });
+            y += doc.heightOfString(line, { width: textW }) + 3;
         }
 
         y += 10;
@@ -186,17 +202,13 @@ async function buildHallTicketPdf(ticket) {
         y += 14;
         doc.fontSize(11).font("Helvetica-Bold").text("How to Login for the Exam", labelX, y);
         y += 18;
-        doc.fontSize(9).font("Helvetica");
-        const loginLink = studentLoginLink(ticket.exam_id);
-        let stepNumber = 1;
-        for (const step of loginSteps(loginLink)) {
-            const line = `${stepNumber}.  ${step}`;
-            doc.text(line, labelX, y, { width: doc.page.width - 140 });
-            y += doc.heightOfString(line, { width: doc.page.width - 140 }) + 4;
-            stepNumber += 1;
+        doc.fontSize(bodySize).font("Helvetica");
+        for (const line of stepLines) {
+            doc.text(line, labelX, y, { width: textW });
+            y += doc.heightOfString(line, { width: textW }) + 3;
         }
 
-        const signatureY = doc.page.height - 130;
+        const signatureY = signatureLineY;
         const signatureWidth = 200;
         doc.moveTo(labelX, signatureY).lineTo(labelX + signatureWidth, signatureY).stroke("#000000");
         doc.fontSize(9).fillColor("#555555").text("Candidate Signature", labelX, signatureY + 4);

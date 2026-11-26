@@ -369,9 +369,10 @@ router.get(
         await captureIp(req, req.student.id);
         // ?active=1 means the candidate used the mouse / keyboard / screen since the previous beat.
         await query(
-            `UPDATE exam_attempts SET last_seen_at = now(), last_mouse_at = CASE WHEN $2 THEN now() ELSE last_mouse_at END
+            `UPDATE exam_attempts SET last_seen_at = now(), last_mouse_at = CASE WHEN $2 THEN now() ELSE last_mouse_at END,
+                    last_click_at = CASE WHEN $3 THEN now() ELSE last_click_at END
              WHERE student_id = $1 AND status = 'in_progress'`,
-            [req.student.id, req.query.active === "1"]
+            [req.student.id, req.query.active === "1", req.query.clicked === "1"]
         );
         const [row] = await query("SELECT pending_command, exam_id FROM students WHERE id = $1", [req.student.id]);
         res.json({ status: "success", data: { command: row?.pending_command || null, examId: row?.exam_id || null } });
@@ -407,11 +408,12 @@ const SUSPICIOUS_LABEL = {
     fullscreen_exit: "Exited full screen",
     devtools: "Tried to open developer tools",
 };
-async function recordSuspicious(studentId, reason, flagged) {
+async function recordSuspicious(studentId, reason, flagged, questionNumber) {
     if (!SUSPICIOUS_LABEL[reason]) return;
     const [st] = await query("SELECT id, full_name, roll_number, exam_id FROM students WHERE id = $1", [studentId]);
     if (!st) return;
-    const label = SUSPICIOUS_LABEL[reason];
+    const q = Number(questionNumber);
+    const label = SUSPICIOUS_LABEL[reason] + (Number.isInteger(q) && q > 0 ? ` (on Question ${q})` : "");
     await logExamEvent({
         examId: st.exam_id, studentId: st.id, type: flagged ? "suspicious_flagged" : "suspicious_warning",
         detail: flagged ? `${label} - exam auto-submitted` : `${label} - warning shown`,
@@ -424,10 +426,22 @@ async function recordSuspicious(studentId, reason, flagged) {
     });
 }
 
+// The candidate's own device (model / OS / browser) and its local network IP when the browser exposes it.
+router.post(
+    "/attempt/device",
+    asyncHandler(async (req, res) => {
+        const device = String((req.body && req.body.device) || "").replace(/[\r\n]+/g, " ").trim().slice(0, 200) || null;
+        const rawIp = String((req.body && req.body.localIp) || "").trim();
+        const localIp = /^[0-9a-fA-F:.]{3,45}$/.test(rawIp) ? rawIp : null;
+        await query("UPDATE exam_attempts SET device_info = $2, local_ip = $3 WHERE student_id = $1 AND status = 'in_progress'", [req.student.id, device, localIp]);
+        res.json({ status: "success" });
+    })
+);
+
 router.post(
     "/attempt/security-event",
     asyncHandler(async (req, res) => {
-        await recordSuspicious(req.student.id, req.body && req.body.reason, false);
+        await recordSuspicious(req.student.id, req.body && req.body.reason, false, req.body && req.body.questionNumber);
         res.json({ status: "success" });
     })
 );
@@ -460,7 +474,7 @@ router.post(
         await mergeAnswers(attempt, exam, answers);
         const updated = await submitAttempt(attempt, exam, submitReason);
         if (["tab_switch", "devtools", "fullscreen_exit"].includes(submitReason)) {
-            recordSuspicious(req.student.id, submitReason, true).catch((error) => console.error("[SUSPICIOUS]", error.message));
+            recordSuspicious(req.student.id, submitReason, true, req.body && req.body.questionNumber).catch((error) => console.error("[SUSPICIOUS]", error.message));
         }
 
         // Result emails are deliberately not sent here - the admin sends them manually (with a

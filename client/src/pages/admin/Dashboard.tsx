@@ -3,6 +3,9 @@ import { useNavigate } from "react-router-dom"
 import { Radio, CalendarDays, Clock3 } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
 import { formatDate } from "@/lib/formatDate"
+
+// The moment the admin actually started the batch, with seconds (e.g. 02:30:05), instead of the scheduled 02:30.
+const startedClock = (value: string) => new Date(value).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: "Asia/Kolkata" })
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -36,7 +39,7 @@ export default function Dashboard() {
           <p className="font-semibold">{batches[0].name}</p>
           <div className="flex flex-col gap-2">
             {batches.map((exam) => <button key={exam.id} type="button" onClick={() => navigate(`/admin/live-exam/${exam.id}`)} className="flex flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors hover:bg-muted/50">
-              <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground"><span className="flex items-center gap-1"><CalendarDays className="size-3.5" />{formatDate(exam.exam_date)}</span><span className="flex items-center gap-1 font-mono text-foreground"><Clock3 className="size-3.5" />{String(exam.start_time).slice(0, 5)}</span></div>
+              <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground"><span className="flex items-center gap-1"><CalendarDays className="size-3.5" />{formatDate(exam.exam_date)}</span><span className="flex items-center gap-1 font-mono text-foreground"><Clock3 className="size-3.5" />{exam.started_at ? startedClock(exam.started_at) : String(exam.start_time).slice(0, 5)}</span></div>
               <Badge variant="success">LIVE · View batch</Badge>
             </button>)}
           </div>

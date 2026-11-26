@@ -57,6 +57,12 @@ const SELECT_STUDENT = `
            st.centre_id, c.name AS centre_name, st.standard_id, s.name AS standard_name,
            st.exam_id, e.name AS exam_name, st.registered_exam_id, re.name AS registered_exam_name, st.application_id, st.disallow_reason,
            (SELECT ht.seat_number FROM hall_tickets ht WHERE ht.student_id = st.id AND ht.exam_id = st.exam_id AND ht.status = 'generated' ORDER BY ht.id DESC LIMIT 1) AS seat_number,
+           (SELECT CASE WHEN st.password_custom THEN ht.exam_password
+                        WHEN e.password_mode = 'roll' THEN st.roll_number
+                        WHEN e.password_mode = 'own' THEN e.own_password
+                        WHEN e.password_mode = 'system' THEN ht.exam_password
+                        ELSE to_char(st.dob, 'DDMMYYYY') END
+            FROM hall_tickets ht WHERE ht.student_id = st.id AND ht.exam_id = st.exam_id AND ht.status = 'generated' ORDER BY ht.id DESC LIMIT 1) AS exam_password,
            EXISTS (SELECT 1 FROM reappear_requests rr WHERE rr.student_id = st.id AND rr.exam_id = st.exam_id AND rr.status = 'pending') AS has_reappear, st.photo_url, st.signature_url, st.status, st.checked_in_at, st.exam_access_allowed, st.exam_access_allowed_at, st.login_at, st.marked_absent,
            st.created_at, st.updated_at
     FROM students st
@@ -110,6 +116,8 @@ router.get(
 
         const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
         const students = await query(`${SELECT_STUDENT} ${where} ORDER BY st.id DESC`, params);
+        // The exam password is for admins only; the verification desk never receives it.
+        if (req.desk) for (const s of students) delete s.exam_password;
         res.json({ status: "success", data: students });
     })
 );

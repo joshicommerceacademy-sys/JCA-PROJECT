@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom"
 import axios from "axios"
 import { AlertTriangle, Clock, CheckCircle2, Trophy, WifiOff, RefreshCw, Maximize } from "lucide-react"
 import { studentApi, type AttemptStart, type AttemptResult } from "@/api/studentApi"
+import { describeDevice, getLocalIp } from "@/lib/deviceInfo"
 import { getErrorMessage } from "@/api/client"
 import { useStudentAuth } from "@/context/StudentAuthContext"
 import { useDisableCopy } from "@/hooks/useDisableCopy"
@@ -100,6 +101,9 @@ export default function StudentExam() {
   const deliveringRef = React.useRef(false)
   const attemptIdRef = React.useRef<number | null>(null)
   const submitReasonRef = React.useRef("manual")
+  // The question the candidate is on (1-based, across sections): sent with suspicious-activity reports.
+  const currentQuestionRef = React.useRef(0)
+  const submitQuestionRef = React.useRef(0)
 
   React.useEffect(() => {
     initServerClock()
@@ -193,7 +197,7 @@ export default function StudentExam() {
     if (deliveringRef.current) return
     deliveringRef.current = true
     try {
-      const data = await studentApi.submitAttempt(submitReasonRef.current, answersRef.current)
+      const data = await studentApi.submitAttempt(submitReasonRef.current, answersRef.current, submitQuestionRef.current || undefined)
       if (attemptIdRef.current) clearLocal(attemptIdRef.current)
       clearPendingSubmit()
       if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {})
@@ -226,6 +230,7 @@ export default function StudentExam() {
       submittingRef.current = true
       setSubmitting(true)
       submitReasonRef.current = reason
+      submitQuestionRef.current = currentQuestionRef.current
       await deliverSubmit()
     },
     [deliverSubmit]
@@ -259,6 +264,42 @@ export default function StudentExam() {
     return () => clearInterval(interval)
   }, [attempt, submit])
 
+  // Tells the server which device the exam is being taken on (once per attempt).
+  const deviceReportedFor = React.useRef<number | null>(null)
+  React.useEffect(() => {
+    if (!attempt || deviceReportedFor.current === attempt.attemptId) return
+    deviceReportedFor.current = attempt.attemptId
+    Promise.all([describeDevice(), getLocalIp()]).then(([device, localIp]) => studentApi.reportDevice(device, localIp)).catch(() => {})
+  }, [attempt])
+
+  // Keeps the screen awake while the exam is on: phones and laptops would otherwise dim, lock or sleep after
+  // their idle time-out in the middle of a paper. Used only on this page and released when the exam ends.
+  // (Needs HTTPS; a browser or a power-saver mode may refuse it, in which case nothing changes.)
+  const hasAttempt = !!attempt
+  const examOver = view === "thankyou"
+  React.useEffect(() => {
+    if (!hasAttempt || examOver) return
+    let lock: WakeLockSentinel | null = null
+    let cancelled = false
+    async function acquire() {
+      try {
+        if (cancelled || document.visibilityState !== "visible" || !("wakeLock" in navigator)) return
+        lock = await navigator.wakeLock.request("screen")
+        lock.addEventListener("release", () => { lock = null })
+      } catch {
+        // not allowed right now (battery saver / unsupported) - the exam carries on normally
+      }
+    }
+    acquire()
+    const onVisible = () => { if (document.visibilityState === "visible" && !lock) acquire() }
+    document.addEventListener("visibilitychange", onVisible)
+    return () => {
+      cancelled = true
+      document.removeEventListener("visibilitychange", onVisible)
+      lock?.release().catch(() => {})
+    }
+  }, [hasAttempt, examOver])
+
   // Anti-cheat: tab switching. Offenses up to maxWarnings (Settings page, default 1): kick
   // the candidate to a dedicated full-screen "resume" interstitial they must click through
   // (re-entering fullscreen) to continue — the exam timer keeps running the whole time. The
@@ -268,7 +309,7 @@ export default function StudentExam() {
       if (document.hidden && attempt && !submittingRef.current) {
         tabHideCount.current += 1
         if (tabHideCount.current <= maxWarnings) {
-          studentApi.reportSecurityEvent("tab_switch")
+          studentApi.reportSecurityEvent("tab_switch", currentQuestionRef.current || undefined)
           setShowResumeScreen(true)
         } else {
           submit("tab_switch")
@@ -289,7 +330,7 @@ export default function StudentExam() {
       if (!document.fullscreenElement && attempt && !submittingRef.current && !document.hidden && !showResumeScreen) {
         fullscreenExitCount.current += 1
         if (fullscreenExitCount.current <= maxWarnings) {
-          studentApi.reportSecurityEvent("fullscreen_exit")
+          studentApi.reportSecurityEvent("fullscreen_exit", currentQuestionRef.current || undefined)
           setShowResumeScreen(true)
         } else {
           submit("fullscreen_exit")
@@ -376,6 +417,7 @@ export default function StudentExam() {
   const activeSectionData = sections[activeSection]
   const currentIndex = positions[activeSection]
   const question = activeSectionData.questions[currentIndex]
+  currentQuestionRef.current = sections.slice(0, activeSection).reduce((n, s) => n + s.questions.length, 0) + (currentIndex ?? 0) + 1
   const isLastQuestionInSection = currentIndex === activeSectionData.questions.length - 1
   const isLastSection = activeSection === sections.length - 1
   const isVeryLast = isLastQuestionInSection && isLastSection

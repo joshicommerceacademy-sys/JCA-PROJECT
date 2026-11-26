@@ -16,8 +16,8 @@ const TONE = {
 }
 
 // The Dashboard bell: new registrations, exam started / stopped / scheduled and suspicious activity
-// (with the candidate's name and roll number). The red number is how many are not read yet; they are marked
-// read when the list is closed.
+// (with the candidate's name and roll number). The red number is how many are waiting; once the list has been
+// seen they are deleted.
 export function NotificationBell() {
   const queryClient = useQueryClient()
   const navigate = useNavigate()
@@ -31,17 +31,18 @@ export function NotificationBell() {
   const unread = data?.unread ?? 0
   const items = data?.items ?? []
 
+  // Seen = deleted: the notifications shown are removed when the list is closed (they stay readable while it is open).
   async function handleOpenChange(next: boolean) {
     setOpen(next)
-    if (!next && unread > 0) {
-      try { await adminApi.notifications.readAll() } catch { /* the list is refreshed below anyway */ }
+    if (!next && items.length > 0) {
+      try { await adminApi.notifications.seen(items.map((n) => n.id)) } catch { /* retried on the next close */ }
       queryClient.invalidateQueries({ queryKey: ["admin-notifications"] })
     }
   }
 
   function openItem(n: AdminNotification) {
     setOpen(false)
-    adminApi.notifications.readAll().finally(() => queryClient.invalidateQueries({ queryKey: ["admin-notifications"] }))
+    adminApi.notifications.seen(items.map((x) => x.id)).finally(() => queryClient.invalidateQueries({ queryKey: ["admin-notifications"] }))
     if (n.type === "suspicious" && n.student_id) navigate(`/admin/attendance/${n.student_id}`)
     else if (n.type === "registration") navigate("/admin/reports?tab=registrations")
   }

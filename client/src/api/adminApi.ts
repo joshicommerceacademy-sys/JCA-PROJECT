@@ -10,7 +10,8 @@ const unwrap = <T,>(promise: Promise<{ data: { data: T } }>) => promise.then((re
 export const adminApi = {
   notifications: {
     list: () => unwrap<{ items: AdminNotification[]; unread: number }>(api.get("/admin/notifications")),
-    readAll: () => api.post("/admin/notifications/read-all"),
+    // Deletes the notifications that were shown (they are gone once seen).
+    seen: (ids: number[]) => api.post("/admin/notifications/seen", { ids }),
   },
   dashboardStats: () => unwrap<DashboardStats>(api.get("/admin/dashboard/stats")),
 

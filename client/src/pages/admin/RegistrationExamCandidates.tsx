@@ -93,14 +93,15 @@ export default function RegistrationExamCandidates() {
                   <TableHead>Phone</TableHead>
                   <TableHead>Centre</TableHead>
                   <TableHead>Status</TableHead>
+                  <TableHead>Exam Password</TableHead>
                   <TableHead className="text-right">Action</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground">Loading...</TableCell></TableRow>}
-                {isError && <TableRow><TableCell colSpan={7} className="text-center text-destructive">Could not load the candidates.</TableCell></TableRow>}
+                {isLoading && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground">Loading...</TableCell></TableRow>}
+                {isError && <TableRow><TableCell colSpan={8} className="text-center text-destructive">Could not load the candidates.</TableCell></TableRow>}
                 {!isLoading && !isError && list.length === 0 && (
-                  <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground">No candidates registered for this exam yet.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground">No candidates registered for this exam yet.</TableCell></TableRow>
                 )}
                 {list.map((s) => (
                   <TableRow key={s.id}>
@@ -121,6 +122,8 @@ export default function RegistrationExamCandidates() {
                     <TableCell>{s.phone || "—"}</TableCell>
                     <TableCell>{s.centre_name || "—"}</TableCell>
                     <TableCell><Badge variant={s.status === "allowed" ? "success" : "warning"}>{s.status === "allowed" ? "Verified" : "Not verified"}</Badge></TableCell>
+                    {/* Shown once the hall ticket is ready; "-" while the exam is not scheduled. */}
+                    <TableCell className="font-mono text-xs">{s.exam_password || "-"}</TableCell>
                     <TableCell className="text-right">
                       {s.status !== "allowed" && (
                         <Button size="sm" variant="outline" disabled={verifyMutation.isPending} onClick={() => verifyMutation.mutate([s.id])}>Verify</Button>

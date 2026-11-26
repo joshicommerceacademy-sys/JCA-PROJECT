@@ -551,6 +551,11 @@ ALTER TABLE students ADD COLUMN IF NOT EXISTS pending_command_at TIMESTAMPTZ;
 ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ;
 -- Last time the candidate moved the mouse / touched the screen / pressed a key (Attendance > candidate: Active / Idle).
 ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS last_mouse_at TIMESTAMPTZ;
+-- Last real click / key press / touch (Last activity on the candidate page); the 5-second heartbeat does not count.
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS last_click_at TIMESTAMPTZ;
+-- The candidate's own device: "Mobile - Redmi Note 11 - Android 13 - Chrome 130" and its network (local) IP when the browser allows it.
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS device_info VARCHAR(200);
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS local_ip VARCHAR(64);
 
 -- Public link switches (Settings > above Access Control).
 ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS registration_link_enabled BOOLEAN NOT NULL DEFAULT true;

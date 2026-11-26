@@ -19,10 +19,17 @@ let running = false
 // The heartbeat also tells the server whether the candidate used the mouse / keyboard / screen since the
 // last beat: Attendance then shows the candidate as Active (using the device) or Idle (connected, not moving).
 let lastActivityAt = 0
+// A real click / key press / touch (not mere mouse movement): this is what "Last activity" is based on.
+let lastClickAt = 0
+let lastClickReportedAt = 0
 if (typeof window !== "undefined") {
   const mark = () => { lastActivityAt = Date.now() }
   for (const type of ["mousemove", "mousedown", "keydown", "touchstart", "wheel"]) {
     window.addEventListener(type, mark, { passive: true })
+  }
+  const markClick = () => { lastClickAt = Date.now() }
+  for (const type of ["mousedown", "keydown", "touchstart"]) {
+    window.addEventListener(type, markClick, { passive: true })
   }
 }
 
@@ -35,7 +42,12 @@ export async function checkDeviceCommand(): Promise<void> {
   if (running || !localStorage.getItem("jca_student_token")) return
   running = true
   try {
-    const res = await api.get("/student/heartbeat", { params: Date.now() - lastActivityAt < 6000 ? { active: 1 } : undefined })
+    const beatAt = Date.now()
+    const params: Record<string, number> = {}
+    if (beatAt - lastActivityAt < 6000) params.active = 1
+    if (lastClickAt > lastClickReportedAt) params.clicked = 1
+    const res = await api.get("/student/heartbeat", { params: Object.keys(params).length ? params : undefined })
+    if (params.clicked) lastClickReportedAt = beatAt
     const { command, examId } = res.data?.data || {}
     if (command === "restart" || command === "device_restart") {
       wipeExamData()

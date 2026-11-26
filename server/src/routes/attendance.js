@@ -65,7 +65,8 @@ router.get(
         const [row] = await query(
             `SELECT st.id, st.full_name, st.roll_number, st.exam_id, st.login_claimed_at AS roll_selected_at, st.login_at,
                     st.exam_access_allowed_at AS access_at, st.marked_absent, e.name AS exam_name, e.exam_date, e.start_time,
-                    ea.started_at, ea.submitted_at, ea.submit_reason, ea.status AS attempt_status, ea.last_seen_at, ea.last_mouse_at, ea.ends_at,
+                    ea.started_at, ea.submitted_at, ea.submit_reason, ea.status AS attempt_status, ea.last_seen_at, ea.last_mouse_at, ea.last_click_at, ea.ends_at, ea.device_info, ea.local_ip,
+                    (SELECT MAX(a.answered_at) FROM exam_attempt_answers a WHERE a.attempt_id = ea.id) AS last_answer_at,
                     COALESCE(ea.ip_address, st.last_ip) AS ip_address, ht.seat_number,
                     (ea.status = 'in_progress' AND ea.last_seen_at > now() - interval '20 seconds') AS internet_on,
                     (ea.status = 'in_progress' AND ea.last_mouse_at > now() - interval '15 seconds') AS mouse_active,
@@ -86,8 +87,9 @@ router.get(
             [row.id, row.exam_id]
         );
 
-        // Last activity = the most recent sign of life from the candidate's device.
-        const times = [row.last_mouse_at, row.last_seen_at, row.submitted_at].filter(Boolean).map((t) => new Date(t).getTime());
+        // Last activity = the last time the candidate really did something (clicked, pressed a key, touched the
+        // screen or saved an answer) - not the 5-second heartbeat, which is sent even when nobody is touching the device.
+        const times = [row.last_click_at, row.last_answer_at].filter(Boolean).map((t) => new Date(t).getTime());
         const lastActivity = times.length ? new Date(Math.max(...times)).toISOString() : null;
 
         const suspicious = await query(

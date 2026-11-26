@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useParams, Link } from "react-router-dom"
 import { UserRound, CheckCircle2, Timer, Monitor, ArrowLeft, OctagonX } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
-import { formatDate, formatDateTime } from "@/lib/formatDate"
+import { formatDate, formatDateTimeWithSeconds } from "@/lib/formatDate"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -33,9 +33,9 @@ export default function LiveExam() {
       {monitorLoading ? <Skeleton className="h-20 w-full" /> : <>
         <div className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/20 p-4 text-sm md:grid-cols-4">
           <div><p className="text-muted-foreground">Exam</p><p className="font-medium">{monitor?.exam.name}</p></div>
-          <div><p className="text-muted-foreground">Date & Time</p><p className="font-medium">{monitor && formatDate(monitor.exam.examDate)} · {monitor?.exam.startTime}</p></div>
+          <div><p className="text-muted-foreground">Date & Time</p><p className="font-medium">{monitor && formatDate(monitor.exam.examDate)} · {monitor?.exam.startedAt ? new Date(monitor.exam.startedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: "Asia/Kolkata" }) : monitor?.exam.startTime}</p></div>
           <div><p className="text-muted-foreground">Venue</p><p className="font-medium">{(monitor?.centres || []).map((c) => c.name).join(" / ") || "—"}</p></div>
-          <div><p className="text-muted-foreground">First candidate started</p><p className="font-medium">{monitor?.exam.firstCandidateStartedAt ? formatDateTime(monitor.exam.firstCandidateStartedAt) : "Not started yet"}</p></div>
+          <div><p className="text-muted-foreground">First candidate started</p><p className="font-medium">{monitor?.exam.firstCandidateStartedAt ? formatDateTimeWithSeconds(monitor.exam.firstCandidateStartedAt) : "Not started yet"}</p></div>
           <div><p className="text-muted-foreground">Duration</p><p className="font-medium">{monitor?.exam.durationMinutes} min</p></div>
           <div><p className="text-muted-foreground">Total Questions</p><p className="font-medium">{monitor?.exam.questionCount}</p></div>
           <div className="col-span-2 md:col-span-4"><p className="text-muted-foreground">Centres</p>

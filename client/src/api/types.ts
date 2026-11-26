@@ -81,6 +81,8 @@ export interface RegisteredExam {
 
 export interface Student {
   disallow_reason?: string | null
+  // The candidate's exam login password once the hall ticket exists (admin screens only).
+  exam_password?: string | null
   seat_number?: string | null
   has_reappear?: boolean
   marked_absent?: boolean
@@ -213,6 +215,8 @@ export interface AttendanceDetails {
   last_activity: string | null
   ip_address: string | null
   seat_number: string | null
+  device_info: string | null
+  local_ip: string | null
   ends_at: string | null
   internet_on: boolean | null
   mouse_active: boolean | null

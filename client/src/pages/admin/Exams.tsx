@@ -711,7 +711,7 @@ function PasswordModeField({
   const options = [
     { value: "dob", title: "Date of birth", hint: "Password = candidate's date of birth (DDMMYYYY). Printed on the hall ticket." },
     { value: "system", title: "System generated", hint: "A random code in capitals (e.g. ABCD12J) is made for every candidate. Printed on the hall ticket." },
-    { value: "roll", title: "Roll number", hint: "Password = the candidate's roll number (given at the Verification Desk). Not printed on the hall ticket." },
+    { value: "roll", title: "Roll number", hint: "Password = the candidate's roll number. Not printed on the hall ticket." },
     { value: "own", title: "Own password", hint: "You choose one password for the whole exam. It is not printed on the hall ticket." },
   ]
   return (

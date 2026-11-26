@@ -3,13 +3,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { useNavigate } from "react-router-dom"
 import { formatDate } from "@/lib/formatDate"
-import { LogOut, Menu, Search, PartyPopper, UserCheck, RotateCcw, Users, Ban, CheckCheck, UserMinus } from "lucide-react"
+import { LogOut, Menu, Search, UserCheck, RotateCcw, Users, Ban, CheckCheck, UserMinus, X } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
 import { getErrorMessage } from "@/api/client"
 import type { Exam, Student } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { Card, CardContent } from "@/components/ui/card"
 import { CameraCapture } from "@/components/CameraCapture"
 import {
@@ -46,7 +47,11 @@ export default function Verification({ exam, onExit, operator, slotId, onSelectS
   const navigate = useNavigate()
   const [disallowFor, setDisallowFor] = React.useState<Student | null>(null)
   const [reason, setReason] = React.useState("")
-  const [allowedPopup, setAllowedPopup] = React.useState<{ name: string; seatNumber: string | null; labName: string | null } | null>(null)
+  // Verification Desk: the candidate chosen from "Select Roll Number" (or opened from the search), and the seat
+  // given to a candidate in this session (shown at once, before the list refreshes).
+  const [selectedId, setSelectedId] = React.useState<number | null>(null)
+  const [rollQuery, setRollQuery] = React.useState("")
+  const [seatInfo, setSeatInfo] = React.useState<Record<number, { seat: string | null; lab: string | null }>>({})
 
   const seating = !!exam.seat_number_required
   const livePhoto = !!exam.live_photo_capture
@@ -70,8 +75,8 @@ export default function Verification({ exam, onExit, operator, slotId, onSelectS
     onSuccess: ({ student, result }) => {
       refresh()
       setCameraFor(null)
-      if (seating) setAllowedPopup({ name: student.full_name, seatNumber: result.seatNumber, labName: result.labName })
-      else toast.success(`${student.full_name} allowed`)
+      if (seating) setSeatInfo((prev) => ({ ...prev, [student.id]: { seat: result.seatNumber, lab: result.labName } }))
+      toast.success(`${student.full_name} allowed`)
     },
     onError: (error) => {
       const code = (error as { response?: { data?: { code?: string } } })?.response?.data?.code
@@ -87,7 +92,7 @@ export default function Verification({ exam, onExit, operator, slotId, onSelectS
   })
   const disallowMutation = useMutation({
     mutationFn: ({ id, why }: { id: number; why: string }) => adminApi.students.deskDisallow(id, why),
-    onSuccess: () => { refresh(); setDisallowFor(null); setReason(""); toast.success("Disallowed") },
+    onSuccess: () => { refresh(); setDisallowFor(null); setReason(""); setSelectedId(null); toast.success("Disallowed") },
     onError: (error) => toast.error(getErrorMessage(error)),
   })
   // Verify All / Revoke All act on the whole batch that is open on this desk.
@@ -144,8 +149,17 @@ export default function Verification({ exam, onExit, operator, slotId, onSelectS
     (c.roll_number || "").toLowerCase().includes(needle) ||
     (c.application_id || "").toLowerCase().includes(needle)
   const list = all.filter(matches)
-  // The desk list only holds candidates still waiting for a decision; once Allowed or Disallowed they leave it.
-  const waiting = list.filter((c) => !c.exam_access_allowed && !c.disallow_reason)
+  // "Select Roll Number" only holds candidates still waiting for a decision; once Allowed or Disallowed their
+  // roll number leaves it. What is typed in the box filters it by roll number or name.
+  const rollNeedle = rollQuery.trim().toLowerCase()
+  const rollList = all
+    .filter((c) => !c.exam_access_allowed && !c.disallow_reason)
+    .filter((c) => !rollNeedle || (c.roll_number || "").toLowerCase().includes(rollNeedle) || c.full_name.toLowerCase().includes(rollNeedle))
+    .sort((a, b) => (a.roll_number || "").localeCompare(b.roll_number || "", undefined, { numeric: true }))
+  const selected = all.find((c) => c.id === selectedId) || null
+  const selectedWaiting = !!selected && !selected.exam_access_allowed && !selected.disallow_reason
+  const selectedSeat = selected ? (seatInfo[selected.id]?.seat || (selected.exam_access_allowed ? selected.seat_number : null) || null) : null
+  const selectedLab = selected ? seatInfo[selected.id]?.lab || null : null
   const allowedCount = all.filter((c) => c.exam_access_allowed).length
   const genderCounts = all.reduce(
     (acc, c) => {
@@ -231,41 +245,95 @@ export default function Verification({ exam, onExit, operator, slotId, onSelectS
         <Input className="pl-8" placeholder="Search by name, roll number or application ID…" value={searchText} onChange={(e) => setSearchText(e.target.value)} />
       </div>}
 
-      {!blank && view === "desk" && (
+      {/* Search results: any candidate (waiting or already dealt with) can be opened from here. */}
+      {!blank && view === "desk" && needle && (
         <Card>
-          <CardContent className="flex flex-col divide-y p-0">
-            {isLoading && <p className="p-4 text-sm text-muted-foreground">Loading…</p>}
-            {!isLoading && waiting.length === 0 && (
-              <p className="p-4 text-sm text-muted-foreground">
-                {needle ? "No matching candidate waiting to be allowed." : all.length ? "Everyone has been dealt with. See Reappear and Candidate Data." : "No candidates for this exam yet."}
-              </p>
-            )}
-            {waiting.map((s) => (
-              <div key={s.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                <div className="flex items-center gap-3">
-                  {/* Candidate photo (and signature) so the desk can check the person in front of them - only when the exam uses them. */}
-                  {exam.show_photo_signature && (
-                    <div className="flex items-center gap-2">
-                      {s.photo_url
-                        ? <img src={s.photo_url} alt={`${s.full_name} photo`} className="h-16 w-auto max-w-14 rounded border object-cover" />
-                        : <div className="flex h-16 w-12 items-center justify-center rounded border text-[10px] text-muted-foreground">No photo</div>}
-                      {s.signature_url
-                        ? <img src={s.signature_url} alt={`${s.full_name} signature`} className="h-10 w-auto max-w-28 rounded border bg-white object-fill" />
-                        : <div className="flex h-10 w-20 items-center justify-center rounded border text-[10px] text-muted-foreground">No signature</div>}
-                    </div>
-                  )}
-                  <span className="w-20 font-mono text-xs text-muted-foreground">{s.roll_number || "—"}</span>
-                  <span className="font-medium">{s.full_name}</span>
-                  {(deskClosed || s.marked_absent) && <Badge variant="destructive">Absent</Badge>}
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button size="sm" disabled={allowMutation.isPending} onClick={() => handleAllow(s)}>Allow</Button>
-                  <Button size="sm" variant="outline" onClick={() => { setReason(""); setDisallowFor(s) }}>Disallow</Button>
-                </div>
-              </div>
+          <CardContent className="flex max-h-64 flex-col divide-y overflow-y-auto p-0">
+            {list.length === 0 && <p className="p-3 text-sm text-muted-foreground">No matching candidate.</p>}
+            {list.slice(0, 30).map((c) => (
+              <button key={c.id} type="button" onClick={() => { setSelectedId(c.id); setSearchText("") }} className="flex items-center gap-3 px-4 py-2.5 text-left hover:bg-muted/60">
+                <span className="w-24 shrink-0 font-mono text-xs text-muted-foreground">{c.roll_number || "—"}</span>
+                <span className="font-medium">{c.full_name}</span>
+              </button>
             ))}
           </CardContent>
         </Card>
+      )}
+
+      {!blank && view === "desk" && (
+        <div className="flex flex-col gap-4">
+          <Card>
+            <CardContent className="flex flex-col gap-3 p-4">
+              <Label>Select Roll Number</Label>
+              <Input placeholder="Type roll number…" value={rollQuery} onChange={(e) => setRollQuery(e.target.value)} />
+              <div className="flex max-h-56 flex-col divide-y overflow-y-auto rounded-md border">
+                {isLoading && <p className="p-3 text-sm text-muted-foreground">Loading…</p>}
+                {!isLoading && rollList.length === 0 && (
+                  <p className="p-3 text-sm text-muted-foreground">
+                    {rollNeedle ? "No waiting candidate with this roll number." : all.length ? "Everyone has been dealt with. See Reappear and Candidate Data." : "No candidates for this exam yet."}
+                  </p>
+                )}
+                {rollList.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setSelectedId(c.id)}
+                    className={`flex items-center gap-3 px-3 py-2 text-left hover:bg-muted/60 ${selectedId === c.id ? "bg-primary/10" : ""}`}
+                  >
+                    <span className="w-24 shrink-0 font-mono text-sm">{c.roll_number || "—"}</span>
+                    <span className="text-sm font-medium">{c.full_name}</span>
+                  </button>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          {selected && (
+            <Card>
+              <CardContent className="flex flex-col gap-4 p-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-lg font-semibold leading-tight">{selected.full_name}</p>
+                    <p className="font-mono text-sm text-muted-foreground">{selected.roll_number || "—"}</p>
+                  </div>
+                  <Button size="icon" variant="ghost" aria-label="Close" onClick={() => setSelectedId(null)}><X className="size-4" /></Button>
+                </div>
+
+                {/* Photo and signature so the desk can check the person in front of them - only when the exam uses them. */}
+                {exam.show_photo_signature && (
+                  <div className="flex flex-wrap items-end gap-4">
+                    {selected.photo_url
+                      ? <img src={selected.photo_url} alt={`${selected.full_name} photo`} className="h-32 w-auto max-w-28 rounded border object-cover" />
+                      : <div className="flex h-32 w-24 items-center justify-center rounded border text-xs text-muted-foreground">No photo</div>}
+                    {selected.signature_url
+                      ? <img src={selected.signature_url} alt={`${selected.full_name} signature`} className="h-16 w-auto max-w-44 rounded border bg-white object-fill" />
+                      : <div className="flex h-16 w-32 items-center justify-center rounded border text-xs text-muted-foreground">No signature</div>}
+                  </div>
+                )}
+
+                {/* Waiting: the words "Seat Allocated" (filled in after Allow when seating is on) with Allow / Disallow.
+                    Already allowed: no words at all, only the seat if one was allocated. */}
+                {selectedWaiting && seating && (
+                  <p className="text-sm"><span className="text-muted-foreground">Seat Allocated:</span> <span className="font-mono text-lg font-semibold">{selectedSeat || ""}</span></p>
+                )}
+                {!selectedWaiting && selected.exam_access_allowed && seating && selectedSeat && (
+                  <p className="text-sm"><span className="text-muted-foreground">Seat Allocated:</span> <span className="font-mono text-lg font-semibold">{selectedSeat}</span>{selectedLab ? <span className="ml-2 text-xs text-muted-foreground">{selectedLab}</span> : null}</p>
+                )}
+                {!selectedWaiting && !selected.exam_access_allowed && selected.disallow_reason && (
+                  <p className="text-sm text-destructive">Disallowed: {selected.disallow_reason}</p>
+                )}
+
+                {selectedWaiting && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button disabled={allowMutation.isPending} onClick={() => handleAllow(selected)}>Allow</Button>
+                    <Button variant="outline" onClick={() => { setReason(""); setDisallowFor(selected) }}>Disallow</Button>
+                    {(deskClosed || selected.marked_absent) && <Badge variant="destructive">Absent</Badge>}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+        </div>
       )}
 
       {!blank && view === "reappear" && (
@@ -412,24 +480,6 @@ export default function Verification({ exam, onExit, operator, slotId, onSelectS
               </Button>
             ))}
           </div>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={!!allowedPopup} onOpenChange={(o) => !o && setAllowedPopup(null)}>
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader className="items-center text-center">
-            <div className="mb-2 flex size-12 items-center justify-center rounded-xl bg-success/10 text-success">
-              <PartyPopper className="size-6" />
-            </div>
-            <DialogTitle>Successfully Allowed</DialogTitle>
-            <DialogDescription asChild>
-              <div className="flex flex-col gap-1 pt-2 text-sm">
-                <p className="font-medium text-foreground">{allowedPopup?.name}</p>
-                <p><span className="text-muted-foreground">Seat Number:</span> <span className="font-mono text-lg font-semibold text-foreground">{allowedPopup?.seatNumber || "—"}</span></p>
-                {allowedPopup?.labName && <p className="text-xs text-muted-foreground">{allowedPopup.labName}</p>}
-              </div>
-            </DialogDescription>
-          </DialogHeader>
         </DialogContent>
       </Dialog>
     </div>

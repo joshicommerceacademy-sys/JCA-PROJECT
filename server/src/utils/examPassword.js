@@ -16,7 +16,7 @@ function generateSystemPassword() {
 //  dob    - the candidate's date of birth (DDMMYYYY)
 //  system - a generated code (kept, so it can be printed on the hall ticket)
 //  own    - the password the admin typed in on the exam schedule
-//  roll   - the candidate's roll number (checked at login, because the roll number is only given at the Verification Desk)
+//  roll   - the candidate's roll number (checked at login against the roll number on the candidate's record)
 // Returns { hash, plain } - plain is only returned for the modes that are printed on the hall ticket.
 async function resolveExamPassword(exam, student, existingSystemPassword = null) {
     const mode = exam.password_mode || "dob";

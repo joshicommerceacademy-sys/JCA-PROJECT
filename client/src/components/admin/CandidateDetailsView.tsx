@@ -95,10 +95,12 @@ export default function CandidateDetailsView({ live = false }: { live?: boolean 
                 </div>
               ))}
               {data.reappears.length === 0 && <Row label="Reappear" value="Not given" />}
-              <Row label="Last activity" value={fmt(data.last_activity)} />
+              <Row label="Last activity (last click)" value={fmt(data.last_activity)} />
               <Row label="Submitted" value={fmt(data.submitted_at)} />
               {live && <Row label="Submit reason" value={data.submit_reason ? SUBMIT_REASON[data.submit_reason] || data.submit_reason : null} />}
-              {live && <Row label="IP address" value={data.ip_address} />}
+              {live && <Row label="Device" value={data.device_info} />}
+              {live && <Row label="Device IP (mobile / laptop network)" value={data.local_ip || (data.device_info ? "Hidden by the browser" : null)} />}
+              {live && <Row label="Internet IP (public)" value={data.ip_address} />}
               {live && <Row label="Seat number" value={data.seat_number} />}
               <Row label="Answers given" value={data.attempt_status ? `${data.answered_count} of ${data.total_questions ?? "—"} questions` : null} />
             </CardContent>
