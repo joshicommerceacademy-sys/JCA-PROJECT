@@ -56,3 +56,17 @@
 - Verification Desk: Select Roll Number (roll + nav, type karun filter), photo/sign/Seat Allocated + Allow/Disallow;
   allow nantar roll number list madhun jato; search madhun kontahi candidate open; allowed asel tar fakt seat disto.
   npm run migrate lagel (last_click_at, device_info, local_ip).
+
+## Version 1.1.8
+- Exam password: list madhe column nahi; candidate cha navavar click kelyavar pop-up madhe "Exam password".
+- Same exam parat schedule kelyavar (junya sagle schedule sampale astil tar): candidate navin schedule madhe jato,
+  navin roll number, desk var parat Allow karava lagto, junya login/seat reset. Junya exam cha result tasach rahto.
+
+## Version 1.1.9
+- Registration: /student/register var exam nave list; exam navavar click -> tyacha form (/student/register/:id).
+- Registered Exam (Exam Schedule): "Reg. No" ani "Roll No" Needed / Not needed buttons -> form var field distat.
+- Registration number: ekda takla ki candidate sobat permanent save; parat takla ki purn mahiti (photo/sign sahit) form madhe apoap yete.
+- Exam Schedule: "Roll number" - System generated / Registration number / Roll number entered by the candidate.
+- Registrations > exam > menu > Edit Form: candidate chi nave + Edit.
+- Junya schedule nantar parat schedule: candidate navin roll number + desk var parat Allow.
+  npm run migrate lagel (registration_number, entered_roll_number, roll_number_source, indexes).

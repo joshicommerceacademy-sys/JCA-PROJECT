@@ -66,8 +66,12 @@ export default function StudentDetailsDialog({
 
             <div className="grid gap-x-6 gap-y-3 rounded-lg border bg-muted/30 p-3 sm:grid-cols-2">
               <Field label="Application ID" value={s.application_id && <span className="font-mono">{s.application_id}</span>} />
+              {s.registration_number && <Field label="Registration number" value={<span className="font-mono">{s.registration_number}</span>} />}
+              {s.entered_roll_number && <Field label="Roll number entered on form" value={<span className="font-mono">{s.entered_roll_number}</span>} />}
               <Field label="Roll number" value={s.roll_number && <span className="font-mono">{s.roll_number}</span>} />
               <Field label="Student code" value={s.student_code && <span className="font-mono">{s.student_code}</span>} />
+              {/* Shown once the hall ticket is ready; "-" while the exam is not scheduled. */}
+              <Field label="Exam password" value={<span className="font-mono">{s.exam_password || "-"}</span>} />
               <Field label="Batch / exam slot" value={s.exam_name} />
               <Field label="Registered on" value={s.created_at ? formatDateTime(s.created_at) : ""} />
               <Field label="Verified at desk" value={s.exam_access_allowed_at ? formatDateTime(s.exam_access_allowed_at) : ""} />

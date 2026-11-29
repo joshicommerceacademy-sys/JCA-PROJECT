@@ -22,6 +22,7 @@ const StopExam = React.lazy(() => import("@/pages/admin/StopExam"))
 const RestartExam = React.lazy(() => import("@/pages/admin/RestartExam"))
 const Students = React.lazy(() => import("@/pages/admin/Students"))
 const StudentRegistration = React.lazy(() => import("@/pages/student/StudentRegistration"))
+const StudentRegistrationForm = React.lazy(() => import("@/pages/student/StudentRegistrationForm"))
 const ResultExams = React.lazy(() => import("@/pages/student/ResultExams"))
 const ResultView = React.lazy(() => import("@/pages/student/ResultView"))
 const StudentTrack = React.lazy(() => import("@/pages/student/StudentTrack"))
@@ -99,6 +100,7 @@ function App() {
       </Route>
 
       <Route path="/student/register" element={<StudentRegistration />} />
+      <Route path="/student/register/:examId" element={<StudentRegistrationForm />} />
       <Route path="/results" element={<ResultExams />} />
       <Route path="/results/:examId" element={<ResultView />} />
       <Route path="/student/track" element={<StudentTrack />} />

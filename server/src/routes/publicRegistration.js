@@ -5,7 +5,7 @@ const { query } = require("../db/pool");
 const { asyncHandler, ApiError } = require("../utils/asyncHandler");
 const { uploadStudentFiles } = require("../middleware/upload");
 const { formatDobPassword } = require("../utils/idGenerators");
-const { saveStudentUploads } = require("../utils/studentFiles");
+const { saveStudentUploads, copyStudentFiles } = require("../utils/studentFiles");
 const { nextApplicationId } = require("../utils/idGenerators");
 const { autoAssignSlots } = require("../utils/slots");
 const { SELECT_TICKET_JOIN } = require("../utils/hallTicketMail");
@@ -53,8 +53,52 @@ router.get("/centres", asyncHandler(async (_req, res) => {
 
 // Exam names an admin has registered - the "Select Exam" list on the student registration page.
 router.get("/exams", requireRegistrationOn, asyncHandler(async (_req, res) => {
-    const exams = await query("SELECT id, name FROM registered_exams ORDER BY name");
+    const exams = await query("SELECT id, name, registration_number_required, roll_number_field FROM registered_exams ORDER BY name");
     res.json({ status: "success", data: exams });
+}));
+
+// One exam's registration form (the page opened by clicking the exam name).
+router.get("/exams/:id", requireRegistrationOn, asyncHandler(async (req, res) => {
+    const [exam] = await query("SELECT id, name, registration_number_required, roll_number_field FROM registered_exams WHERE id = $1", [req.params.id]);
+    if (!exam) throw new ApiError(404, "This exam is not open for registration.");
+    res.json({ status: "success", data: exam });
+}));
+
+// Registration number look-up: a candidate who typed a registration number that is already saved gets their full
+// details back at once (name, contact, date of birth, centre, photo and signature), so the form fills itself.
+// Limited per IP so numbers cannot be guessed in bulk.
+const lookupHits = new Map();
+router.get("/registration-number/:number", requireRegistrationOn, asyncHandler(async (req, res) => {
+    const ip = req.ip || "unknown";
+    const now = Date.now();
+    const recent = (lookupHits.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
+    if (recent.length >= 30) throw new ApiError(429, "Too many look-ups. Please wait a few minutes and try again.");
+    recent.push(now);
+    lookupHits.set(ip, recent);
+
+    const number = String(req.params.number || "").trim();
+    if (number.length < 2) return res.json({ status: "success", data: null });
+    const [row] = await query(
+        `SELECT full_name, email, phone, dob, gender, address, centre_id, photo_url, signature_url, entered_roll_number, registered_exam_id
+         FROM students WHERE lower(registration_number) = lower($1) ORDER BY id DESC LIMIT 1`,
+        [number]
+    );
+    let alreadyApplied = false;
+    if (row && req.query.registeredExamId) {
+        const [dup] = await query(
+            "SELECT id FROM students WHERE lower(registration_number) = lower($1) AND registered_exam_id = $2",
+            [number, Number(req.query.registeredExamId)]
+        );
+        alreadyApplied = !!dup;
+    }
+    res.json({
+        status: "success",
+        data: row ? {
+            fullName: row.full_name, email: row.email, phone: row.phone, dob: row.dob ? new Date(row.dob).toISOString().slice(0, 10) : "",
+            gender: row.gender || "", address: row.address || "", centreId: row.centre_id, photoUrl: row.photo_url, signatureUrl: row.signature_url,
+            rollNumber: row.entered_roll_number || "", alreadyApplied,
+        } : null,
+    });
 }));
 
 // Exam names (same as the registration form) whose results the admin has enabled.
@@ -131,12 +175,21 @@ router.post("/result-pdf", requireResultOn, asyncHandler(async (req, res) => {
 }));
 
 router.post("/registration", requireRegistrationOn, uploadStudentFiles, asyncHandler(async (req, res) => {
-    const { fullName, email, phone, dob, gender, address, centreId, registeredExamId } = req.body;
+    const { fullName, email, phone, dob, gender, address, centreId, registeredExamId, registrationNumber, rollNumber } = req.body;
     if (!fullName || !email || !phone || !dob || !centreId || !registeredExamId) {
         throw new ApiError(400, "Exam, full name, email, phone, date of birth and centre are required.");
     }
-    const [regExam] = await query("SELECT id, name FROM registered_exams WHERE id = $1", [registeredExamId]);
+    const [regExam] = await query("SELECT id, name, registration_number_required, roll_number_field FROM registered_exams WHERE id = $1", [registeredExamId]);
     if (!regExam) throw new ApiError(400, "Please select a valid exam.");
+    // The optional fields are only asked for (and only accepted) when this exam's form has them switched on.
+    const regNo = regExam.registration_number_required ? String(registrationNumber || "").trim().slice(0, 40) : "";
+    const enteredRoll = regExam.roll_number_field ? String(rollNumber || "").trim().slice(0, 40) : "";
+    if (regExam.registration_number_required && !regNo) throw new ApiError(400, "Registration number is required.");
+    if (regExam.roll_number_field && !enteredRoll) throw new ApiError(400, "Roll number is required.");
+    if (regNo) {
+        const [sameNo] = await query("SELECT id FROM students WHERE lower(registration_number) = lower($1) AND registered_exam_id = $2", [regNo, regExam.id]);
+        if (sameNo) throw new ApiError(409, "This registration number has already applied for this exam.");
+    }
     // One email may apply to any number of exams, but only once for each exam.
     const [existing] = await query(
         "SELECT id FROM students WHERE lower(email) = lower($1) AND registered_exam_id = $2",
@@ -149,12 +202,17 @@ router.post("/registration", requireRegistrationOn, uploadStudentFiles, asyncHan
     const applicationId = await nextApplicationId();
     const passwordHash = await bcrypt.hash(formatDobPassword(dob), 10);
     const [student] = await query(
-        `INSERT INTO students (roll_number, full_name, email, phone, dob, gender, address, centre_id, photo_url, signature_url, password_hash, status, registered_exam_id, application_id)
-         VALUES (NULL, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending', $11, $12)
+        `INSERT INTO students (roll_number, full_name, email, phone, dob, gender, address, centre_id, photo_url, signature_url, password_hash, status, registered_exam_id, application_id, registration_number, entered_roll_number)
+         VALUES (NULL, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending', $11, $12, $13, $14)
          RETURNING id, full_name, email, status, created_at, application_id`,
-        [fullName.trim(), email.trim().toLowerCase(), phone.trim(), dob, gender || null, address || null, centreId, null, null, passwordHash, regExam.id, applicationId]
+        [fullName.trim(), email.trim().toLowerCase(), phone.trim(), dob, gender || null, address || null, centreId, null, null, passwordHash, regExam.id, applicationId, regNo || null, enteredRoll || null]
     );
     await saveStudentUploads(student.id, req.files);
+    // Returning candidate: keep the photo / signature saved with their earlier registration unless new ones were uploaded.
+    if (regNo) {
+        const [earlier] = await query("SELECT id FROM students WHERE lower(registration_number) = lower($1) AND id <> $2 ORDER BY id DESC LIMIT 1", [regNo, student.id]);
+        if (earlier) await copyStudentFiles(earlier.id, student.id);
+    }
     notify({
         type: "registration", title: "New registration", message: `${fullName.trim()} applied for ${regExam.name}`,
         studentId: student.id, studentName: fullName.trim(),

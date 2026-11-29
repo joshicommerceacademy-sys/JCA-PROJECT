@@ -56,6 +56,7 @@ async function collectActivityRows(exam) {
         revoked_absent: "Revoked - marked Absent",
         reappear_granted: "Reappear granted",
         exam_restarted: "Exam restarted (stopped on the spot)",
+        rescheduled: "Moved to a new schedule (new roll number, allow again)",
         suspicious_warning: "Suspicious activity (warning)",
         suspicious_flagged: "Suspicious activity (exam auto-submitted)",
         flag_restart: "Exam restarted after flagged submit",

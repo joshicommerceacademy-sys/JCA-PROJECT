@@ -17,6 +17,17 @@ const { reapplyExamPasswords } = require("../utils/examPassword");
 const { buildActivityLogPdf, collectActivityRows } = require("../utils/activityLogPdf");
 
 // Exam login password mode: dob (default) | system | roll (the candidate's roll number) | own (needs the password the admin typed in).
+// How the roll number is decided: auto (system generated) | registration (the candidate's registration number) |
+// entered (the roll number the candidate typed on the registration form). The last two need that field on the form.
+async function parseRollSource(source, registeredExamId) {
+    const value = ["auto", "registration", "entered"].includes(source) ? source : "auto";
+    if (value === "auto") return value;
+    const [reg] = registeredExamId ? await query("SELECT registration_number_required, roll_number_field FROM registered_exams WHERE id = $1", [registeredExamId]) : [];
+    if (value === "registration" && !reg?.registration_number_required) throw new ApiError(400, "Switch on Registration Number for this exam (Exam Schedule > Registered Exam) before using it as the roll number.");
+    if (value === "entered" && !reg?.roll_number_field) throw new ApiError(400, "Switch on Roll Number for this exam (Exam Schedule > Registered Exam) before using the roll number entered by candidates.");
+    return value;
+}
+
 function parsePasswordMode(mode, ownPassword) {
     const m = ["dob", "system", "own", "roll"].includes(mode) ? mode : "dob";
     const own = String(ownPassword || "").trim();
@@ -239,6 +250,7 @@ router.post(
             passwordMode, ownPassword,
         } = req.body;
         const pw = parsePasswordMode(passwordMode, ownPassword);
+        let rollSource = "auto";
 
         // The exam name comes from the registered-exam list when an id is sent.
         let name = rawName;
@@ -264,6 +276,7 @@ router.post(
                 regId = created.id;
             }
         }
+        rollSource = await parseRollSource(req.body.rollNumberSource, regId);
         const selectedCentreIds = Array.isArray(centreIds) && centreIds.length ? [...new Set(centreIds.map(Number).filter(Number.isFinite))] : [Number(centreId)];
         const primaryCentreId = selectedCentreIds[0];
         if (!name || !primaryCentreId || !examDate || !startTime || !durationMinutes) {
@@ -345,9 +358,10 @@ router.post(
             // (spread evenly) and get their hall tickets; verified ones are emailed in the background.
             // A failure here must not undo the scheduled exam.
             let ticketCount = 0;
+            await query("UPDATE exams SET roll_number_source = $1 WHERE id = ANY($2::int[])", [rollSource, createdExams.map((e) => e.id)]);
             if (regId) {
                 try {
-                    ticketCount = (await autoAssignSlots(regId)).assigned;
+                    ticketCount = (await autoAssignSlots(regId, { newSlotIds: createdExams.map((e) => e.id) })).assigned;
                 } catch (ticketError) {
                     console.error("Auto batch allocation failed:", ticketError.message);
                 }
@@ -504,6 +518,12 @@ router.put(
     asyncHandler(async (req, res) => {
         const { name, centreId, centreIds, examDate, startTime, durationMinutes, notes, seatNumberRequired, showPhotoSignature, livePhotoCapture, verificationCloseMinutes, verificationOpenMinutes, passwordMode, ownPassword } = req.body;
         const pw = parsePasswordMode(passwordMode, ownPassword);
+        if (req.body.rollNumberSource !== undefined) {
+            const [cur] = await query("SELECT registered_exam_id FROM exams WHERE id = $1", [req.params.id]);
+            if (!cur) throw new ApiError(404, "Exam not found.");
+            const source = await parseRollSource(req.body.rollNumberSource, cur.registered_exam_id);
+            await query("UPDATE exams SET roll_number_source = $1 WHERE id = $2", [source, req.params.id]);
+        }
         const selectedCentreIds = Array.isArray(centreIds) && centreIds.length
             ? [...new Set(centreIds.map(Number).filter(Number.isFinite))]
             : [Number(centreId)].filter(Number.isFinite);

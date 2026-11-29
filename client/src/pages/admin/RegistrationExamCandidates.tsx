@@ -2,12 +2,13 @@ import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useParams } from "react-router-dom"
 import { toast } from "sonner"
-import { ArrowLeft, KeyRound, Menu, ShieldCheck, Trash2 } from "lucide-react"
+import { ArrowLeft, FilePenLine, KeyRound, Menu, ShieldCheck, Trash2 } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
 import { getErrorMessage } from "@/api/client"
 import type { Student } from "@/api/types"
 import ChangeCandidatePasswordDialog from "@/components/admin/ChangeCandidatePasswordDialog"
 import DeleteStudentDialog from "@/components/admin/DeleteStudentDialog"
+import EditFormDialog from "@/components/admin/EditFormDialog"
 import StudentDetailsDialog from "@/components/admin/StudentDetailsDialog"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
@@ -24,6 +25,7 @@ export default function RegistrationExamCandidates() {
   const examId = Number(registeredExamId)
   const [passwordOpen, setPasswordOpen] = React.useState(false)
   const [deleteOpen, setDeleteOpen] = React.useState(false)
+  const [editFormOpen, setEditFormOpen] = React.useState(false)
   // Clicking a candidate's name opens their full registration details in a pop-up.
   const [detailStudent, setDetailStudent] = React.useState<Student | null>(null)
   const [passwordStudent, setPasswordStudent] = React.useState<Student | null>(null)
@@ -65,6 +67,9 @@ export default function RegistrationExamCandidates() {
               <DropdownMenuItem onClick={() => { setPasswordStudent(null); setPasswordOpen(true) }}>
                 <KeyRound className="size-4" /> Change Candidate Password
               </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setEditFormOpen(true)}>
+                <FilePenLine className="size-4" /> Edit Form
+              </DropdownMenuItem>
               <DropdownMenuItem variant="destructive" onClick={() => setDeleteOpen(true)}>
                 <Trash2 className="size-4" /> Delete Student
               </DropdownMenuItem>
@@ -93,15 +98,14 @@ export default function RegistrationExamCandidates() {
                   <TableHead>Phone</TableHead>
                   <TableHead>Centre</TableHead>
                   <TableHead>Status</TableHead>
-                  <TableHead>Exam Password</TableHead>
                   <TableHead className="text-right">Action</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {isLoading && <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground">Loading...</TableCell></TableRow>}
-                {isError && <TableRow><TableCell colSpan={8} className="text-center text-destructive">Could not load the candidates.</TableCell></TableRow>}
+                {isLoading && <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground">Loading...</TableCell></TableRow>}
+                {isError && <TableRow><TableCell colSpan={7} className="text-center text-destructive">Could not load the candidates.</TableCell></TableRow>}
                 {!isLoading && !isError && list.length === 0 && (
-                  <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground">No candidates registered for this exam yet.</TableCell></TableRow>
+                  <TableRow><TableCell colSpan={7} className="text-center text-muted-foreground">No candidates registered for this exam yet.</TableCell></TableRow>
                 )}
                 {list.map((s) => (
                   <TableRow key={s.id}>
@@ -122,8 +126,6 @@ export default function RegistrationExamCandidates() {
                     <TableCell>{s.phone || "—"}</TableCell>
                     <TableCell>{s.centre_name || "—"}</TableCell>
                     <TableCell><Badge variant={s.status === "allowed" ? "success" : "warning"}>{s.status === "allowed" ? "Verified" : "Not verified"}</Badge></TableCell>
-                    {/* Shown once the hall ticket is ready; "-" while the exam is not scheduled. */}
-                    <TableCell className="font-mono text-xs">{s.exam_password || "-"}</TableCell>
                     <TableCell className="text-right">
                       {s.status !== "allowed" && (
                         <Button size="sm" variant="outline" disabled={verifyMutation.isPending} onClick={() => verifyMutation.mutate([s.id])}>Verify</Button>
@@ -143,6 +145,7 @@ export default function RegistrationExamCandidates() {
         onOpenChange={(o) => !o && setDetailStudent(null)}
         onChangePassword={(st) => { setDetailStudent(null); setPasswordStudent(st); setPasswordOpen(true) }}
       />
+      <EditFormDialog open={editFormOpen} onOpenChange={setEditFormOpen} students={list} regExam={reg} />
       <DeleteStudentDialog open={deleteOpen} onOpenChange={setDeleteOpen} defaultExamId={Number.isFinite(examId) ? examId : null} />
       <ChangeCandidatePasswordDialog
         open={passwordOpen}

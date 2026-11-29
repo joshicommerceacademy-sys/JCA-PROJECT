@@ -644,3 +644,23 @@ CREATE TABLE IF NOT EXISTS admin_notifications (
 );
 CREATE INDEX IF NOT EXISTS idx_admin_notifications_created ON admin_notifications (created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_exam_event_log_student ON exam_event_log (student_id, event_type);
+
+-- ----------------------------------------------------------------
+-- Registration form per exam: optional Registration number / Roll number fields (switched on per registered exam),
+-- and how the roll number is decided when the exam is scheduled.
+-- ----------------------------------------------------------------
+ALTER TABLE registered_exams ADD COLUMN IF NOT EXISTS registration_number_required BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE registered_exams ADD COLUMN IF NOT EXISTS roll_number_field BOOLEAN NOT NULL DEFAULT false;
+-- A candidate's registration number is saved with the registration and stays theirs for every exam they apply for.
+ALTER TABLE students ADD COLUMN IF NOT EXISTS registration_number VARCHAR(40);
+ALTER TABLE students ADD COLUMN IF NOT EXISTS entered_roll_number VARCHAR(40);
+CREATE INDEX IF NOT EXISTS idx_students_registration_number ON students (lower(registration_number));
+CREATE UNIQUE INDEX IF NOT EXISTS uq_students_regno_per_exam ON students (registration_number, registered_exam_id)
+    WHERE registration_number IS NOT NULL AND registered_exam_id IS NOT NULL;
+-- auto = system generated | registration = the registration number is the roll number | entered = the roll number the candidate typed
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS roll_number_source VARCHAR(12) NOT NULL DEFAULT 'auto';
+-- The same registration number can be the roll number in several exams, so a roll number is unique within one exam
+-- (system generated ones are unique anyway).
+ALTER TABLE students DROP CONSTRAINT IF EXISTS students_roll_number_key;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_students_roll_per_exam ON students (exam_id, roll_number)
+    WHERE roll_number IS NOT NULL AND exam_id IS NOT NULL;

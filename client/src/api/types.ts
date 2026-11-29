@@ -52,7 +52,8 @@ export interface Exam {
   negative_marking: boolean
   /** Candidates can look their result up on the public Results page. */
   result_enabled?: boolean
-  password_mode?: "dob" | "system" | "own"
+  password_mode?: "dob" | "system" | "roll" | "own"
+  roll_number_source?: "auto" | "registration" | "entered"
   own_password?: string | null
   /** ...and download the PDF with all questions and their answers. */
   result_pdf_enabled?: boolean
@@ -76,6 +77,9 @@ export interface RegisteredExam {
   name: string
   student_count: number
   scheduled_exam_id: number | null
+  // Optional fields on this exam's registration form
+  registration_number_required: boolean
+  roll_number_field: boolean
   created_at: string
 }
 
@@ -83,6 +87,8 @@ export interface Student {
   disallow_reason?: string | null
   // The candidate's exam login password once the hall ticket exists (admin screens only).
   exam_password?: string | null
+  registration_number?: string | null
+  entered_roll_number?: string | null
   seat_number?: string | null
   has_reappear?: boolean
   marked_absent?: boolean

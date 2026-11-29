@@ -7,7 +7,7 @@ const { nextHallTicketNumber, nextStudentRollNumber, nextStudentCode, nextSeatNu
 async function generateHallTickets({ studentIds, standardId, examId }) {
     const created = [];
     const skipped = [];
-    const [examRow] = await query("SELECT password_mode, own_password FROM exams WHERE id = $1", [examId]);
+    const [examRow] = await query("SELECT password_mode, own_password, roll_number_source FROM exams WHERE id = $1", [examId]);
 
     for (const studentId of studentIds) {
         const [student] = await query("SELECT * FROM students WHERE id = $1", [studentId]);
@@ -29,8 +29,14 @@ async function generateHallTickets({ studentIds, standardId, examId }) {
         try {
             await client.query("BEGIN");
 
+            // The roll number follows the exam's rule: the candidate's registration number, the roll number they typed
+            // on the registration form, or (default) a system generated one that is kept once given.
             let rollNumber = student.roll_number;
-            if (!rollNumber) {
+            if (examRow?.roll_number_source === "registration" && student.registration_number) {
+                rollNumber = student.registration_number;
+            } else if (examRow?.roll_number_source === "entered" && student.entered_roll_number) {
+                rollNumber = student.entered_roll_number;
+            } else if (!rollNumber) {
                 rollNumber = await nextStudentRollNumber();
             }
             let studentCode = student.student_code;

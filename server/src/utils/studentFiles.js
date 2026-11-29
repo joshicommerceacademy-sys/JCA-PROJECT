@@ -39,4 +39,23 @@ async function loadImageBuffer(url) {
     return fs.existsSync(filePath) ? fs.readFileSync(filePath) : null;
 }
 
-module.exports = { saveStudentFile, saveStudentUploads, loadImageBuffer };
+// A returning candidate (same registration number) keeps the photo and signature from the earlier registration
+// unless new ones are uploaded: they are copied to the new student record.
+async function copyStudentFiles(fromStudentId, toStudentId) {
+    await query(
+        `INSERT INTO student_files (student_id, kind, mime, data)
+         SELECT $2, kind, mime, data FROM student_files WHERE student_id = $1
+         ON CONFLICT (student_id, kind) DO NOTHING`,
+        [fromStudentId, toStudentId]
+    );
+    const rows = await query("SELECT kind FROM student_files WHERE student_id = $1", [toStudentId]);
+    const has = (kind) => rows.some((r) => r.kind === kind);
+    await query(
+        `UPDATE students SET photo_url = CASE WHEN $2 AND photo_url IS NULL THEN $4 ELSE photo_url END,
+                signature_url = CASE WHEN $3 AND signature_url IS NULL THEN $5 ELSE signature_url END
+         WHERE id = $1`,
+        [toStudentId, has("photo"), has("signature"), `/api/files/students/${toStudentId}/photo?v=${Date.now()}`, `/api/files/students/${toStudentId}/signature?v=${Date.now()}`]
+    );
+}
+
+module.exports = { saveStudentFile, saveStudentUploads, loadImageBuffer, copyStudentFiles };

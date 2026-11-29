@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Switch } from "@/components/ui/switch"
+import type { RegisteredExam } from "@/api/types"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -28,7 +29,7 @@ const emptyForm = {
   name: "", registeredExamId: "", standardId: "", centreId: "", centreIds: [] as string[], examDate: "", startTime: "",
   durationMinutes: "60", passingPercentage: "40", notes: "",
   loginWindowMinutes: "30", gracePeriodMinutes: "25", submitButtonAfterMinutes: "0", showProvisionalResult: true,
-  compensateLateLogin: true, negativeMarking: false, seatNumberRequired: false, showPhotoSignature: false, livePhotoCapture: false, verificationCloseMinutes: "", verificationOpenMinutes: "", passwordMode: "dob", ownPassword: "",
+  compensateLateLogin: true, negativeMarking: false, seatNumberRequired: false, showPhotoSignature: false, livePhotoCapture: false, verificationCloseMinutes: "", verificationOpenMinutes: "", passwordMode: "dob", ownPassword: "", rollNumberSource: "auto",
 }
 
 type SectionForm = { bankId: string; mode: "random" | "manual"; questionCount: string; questionIds: number[] }
@@ -46,6 +47,8 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
   const [open, setOpen] = React.useState(false)
   const [extraSlots, setExtraSlots] = React.useState<{ examDate: string; startTime: string }[]>([])
   const [newRegName, setNewRegName] = React.useState("")
+  const [newRegNeedsRegNo, setNewRegNeedsRegNo] = React.useState(false)
+  const [newRegNeedsRoll, setNewRegNeedsRoll] = React.useState(false)
   const [bankExam, setBankExam] = React.useState<any>(null)
   const [bankSections, setBankSections] = React.useState<SectionForm[]>([{ ...emptySection }])
   const [form, setForm] = React.useState(emptyForm)
@@ -100,12 +103,19 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
   })
 
   const registerMutation = useMutation({
-    mutationFn: () => adminApi.registeredExams.create(newRegName.trim()),
+    mutationFn: () => adminApi.registeredExams.create(newRegName.trim(), { registrationNumber: newRegNeedsRegNo, rollNumber: newRegNeedsRoll }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["registered-exams"] })
       toast.success("Exam registered")
       setNewRegName("")
+      setNewRegNeedsRegNo(false)
+      setNewRegNeedsRoll(false)
     },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  })
+  const regFlagsMutation = useMutation({
+    mutationFn: ({ id, flags }: { id: number; flags: { registrationNumber?: boolean; rollNumber?: boolean } }) => adminApi.registeredExams.update(id, flags),
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["registered-exams"] }); toast.success("Registration form updated") },
     onError: (error) => toast.error(getErrorMessage(error)),
   })
   const unregisterMutation = useMutation({
@@ -146,7 +156,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
       centreIds: centres?.filter(c => (exam.centre_name || "").split(" / ").includes(c.name)).map(c => String(c.id)) || (exam.centre_id ? [String(exam.centre_id)] : []),
       examDate: String(exam.exam_date || "").slice(0, 10), startTime: String(exam.start_time || "").slice(0, 5),
       durationMinutes: String(exam.duration_minutes || 60), notes: exam.notes || "", seatNumberRequired: !!exam.seat_number_required, showPhotoSignature: !!exam.show_photo_signature, livePhotoCapture: !!exam.live_photo_capture, verificationCloseMinutes: exam.verification_close_minutes === null || exam.verification_close_minutes === undefined ? "" : String(exam.verification_close_minutes), verificationOpenMinutes: exam.verification_open_minutes === null || exam.verification_open_minutes === undefined ? "" : String(exam.verification_open_minutes),
-      passwordMode: exam.password_mode || "dob", ownPassword: exam.own_password || "",
+      passwordMode: exam.password_mode || "dob", ownPassword: exam.own_password || "", rollNumberSource: exam.roll_number_source || "auto",
     })
   }
 
@@ -235,6 +245,11 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
           <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (newRegName.trim()) registerMutation.mutate() }}>
             <Input className="max-w-sm" placeholder="e.g. JCA Entrance" value={newRegName} onChange={(e) => setNewRegName(e.target.value)} />
             <Button type="submit" disabled={!newRegName.trim() || registerMutation.isPending}><Plus /> Register Exam</Button>
+            <div className="flex w-full flex-wrap items-center gap-x-6 gap-y-2 pt-1 text-sm">
+              <span className="text-muted-foreground">Registration form fields:</span>
+              <label className="flex items-center gap-2"><Switch checked={newRegNeedsRegNo} onCheckedChange={setNewRegNeedsRegNo} /> Registration number</label>
+              <label className="flex items-center gap-2"><Switch checked={newRegNeedsRoll} onCheckedChange={setNewRegNeedsRoll} /> Roll number</label>
+            </div>
           </form>
           <div className="flex flex-wrap gap-2">
             {(registered || []).length === 0 && <p className="text-sm text-muted-foreground">No exams registered yet. Register an exam name, then schedule it below.</p>}
@@ -243,6 +258,17 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
                 {r.name}
                 <span className="text-xs text-muted-foreground">{r.student_count} student{r.student_count === 1 ? "" : "s"}</span>
                 {r.scheduled_exam_id ? <Badge variant="secondary" className="text-[10px]">Scheduled</Badge> : null}
+                {/* Needed / not needed on this exam's registration form - click to switch */}
+                <button type="button" title="Show the Registration number field on the form?" disabled={regFlagsMutation.isPending}
+                  className={`rounded-full border px-2 py-0.5 text-[11px] ${r.registration_number_required ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground"}`}
+                  onClick={() => regFlagsMutation.mutate({ id: r.id, flags: { registrationNumber: !r.registration_number_required } })}>
+                  Reg. No: {r.registration_number_required ? "Needed" : "Not needed"}
+                </button>
+                <button type="button" title="Show the Roll number field on the form?" disabled={regFlagsMutation.isPending}
+                  className={`rounded-full border px-2 py-0.5 text-[11px] ${r.roll_number_field ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground"}`}
+                  onClick={() => regFlagsMutation.mutate({ id: r.id, flags: { rollNumber: !r.roll_number_field } })}>
+                  Roll No: {r.roll_number_field ? "Needed" : "Not needed"}
+                </button>
                 <button type="button" title="Remove" className="text-destructive" onClick={() => { if (confirm(`Remove registered exam "${r.name}"?`)) unregisterMutation.mutate(r.id) }}>
                   <Trash2 className="size-3.5" />
                 </button>
@@ -607,6 +633,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
                 <span className="text-xs text-muted-foreground">The camera opens automatically when a candidate is Allowed at the Verification Desk.</span>
               </Label>
             </div>
+            <RollNumberSourceField idPrefix="create" value={form.rollNumberSource} reg={selectedRegistered} onChange={(v) => setForm({ ...form, rollNumberSource: v })} />
             <PasswordModeField idPrefix="create" mode={form.passwordMode} own={form.ownPassword} onChange={(m, o) => setForm({ ...form, passwordMode: m, ownPassword: o })} />
             <div className="flex flex-col gap-1.5 sm:col-span-2">
               <Label>Open Verification Desk before exam start (minutes)</Label>
@@ -678,6 +705,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
             <div className="grid gap-1"><Label>Close Verification Desk after exam start (minutes)</Label><Input type="number" min="0" max="600" placeholder="Empty = stays open" value={editForm.verificationCloseMinutes} onChange={e => setEditForm({ ...editForm, verificationCloseMinutes: e.target.value })} /></div>
             <div className="flex items-center gap-2"><Switch id="editSeat" checked={editForm.seatNumberRequired} onCheckedChange={(c) => setEditForm({ ...editForm, seatNumberRequired: c })} /><Label htmlFor="editSeat" className="font-normal">Seating Arrangement</Label></div>
             <div className="flex items-center gap-2"><Switch id="editLive" checked={editForm.livePhotoCapture} onCheckedChange={(c) => setEditForm({ ...editForm, livePhotoCapture: c })} /><Label htmlFor="editLive" className="font-normal">Live Photo Capture</Label></div>
+            <RollNumberSourceField idPrefix="edit" value={editForm.rollNumberSource} reg={registered?.find((r) => r.id === editingExam?.registered_exam_id)} onChange={(v) => setEditForm({ ...editForm, rollNumberSource: v })} />
             <PasswordModeField idPrefix="edit" mode={editForm.passwordMode} own={editForm.ownPassword} onChange={(m, o) => setEditForm({ ...editForm, passwordMode: m, ownPassword: o })} />
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-primary" checked={editForm.showPhotoSignature} onChange={e => setEditForm({ ...editForm, showPhotoSignature: e.target.checked })} />Show candidate photo and signature on the exam page</label>
             <div className="grid gap-1"><Label>Notes</Label><Textarea value={editForm.notes} onChange={e => setEditForm({ ...editForm, notes: e.target.value })} /></div>
@@ -700,6 +728,36 @@ async function blobMessage(err: unknown): Promise<string> {
 }
 
 // How candidates log in to this exam: own password (admin types it), system-generated (e.g. ABCD12J) or date of birth.
+// How the roll number of this exam's candidates is decided. "Registration number" and "Roll number entered by the
+// candidate" only work when that field is switched on for the exam (Exam Schedule > Registered Exam).
+function RollNumberSourceField({
+  value, onChange, reg, idPrefix,
+}: {
+  value: string
+  onChange: (value: string) => void
+  reg?: RegisteredExam
+  idPrefix: string
+}) {
+  const options = [
+    { value: "auto", title: "System generated", hint: "A new roll number is given to every candidate automatically.", enabled: true },
+    { value: "registration", title: "Registration number", hint: reg?.registration_number_required ? "The registration number the candidate typed on the registration form becomes their roll number." : "Switch on \"Registration number\" for this exam under Registered Exam first.", enabled: !!reg?.registration_number_required },
+    { value: "entered", title: "Roll number entered by the candidate", hint: reg?.roll_number_field ? "The roll number the candidate typed on the registration form is used." : "Switch on \"Roll number\" for this exam under Registered Exam first.", enabled: !!reg?.roll_number_field },
+  ]
+  return (
+    <div className="flex flex-col gap-2 sm:col-span-2">
+      <Label>Roll number</Label>
+      <div className="flex flex-col gap-2">
+        {options.map((o) => (
+          <label key={o.value} htmlFor={`${idPrefix}-roll-${o.value}`} className={`flex items-start gap-2 rounded-lg border p-2.5 text-sm has-[:checked]:border-primary has-[:checked]:bg-primary/5 ${o.enabled ? "cursor-pointer" : "cursor-not-allowed opacity-60"}`}>
+            <input id={`${idPrefix}-roll-${o.value}`} type="radio" name={`${idPrefix}-rollsource`} className="mt-1 accent-primary" disabled={!o.enabled} checked={value === o.value} onChange={() => onChange(o.value)} />
+            <span className="flex flex-col"><span className="font-medium">{o.title}</span><span className="text-xs text-muted-foreground">{o.hint}</span></span>
+          </label>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function PasswordModeField({
   mode, own, onChange, idPrefix,
 }: {

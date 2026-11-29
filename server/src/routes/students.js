@@ -56,6 +56,7 @@ const SELECT_STUDENT = `
     SELECT st.id, st.roll_number, st.student_code, st.full_name, st.email, st.phone, st.dob, st.gender, st.address,
            st.centre_id, c.name AS centre_name, st.standard_id, s.name AS standard_name,
            st.exam_id, e.name AS exam_name, st.registered_exam_id, re.name AS registered_exam_name, st.application_id, st.disallow_reason,
+           st.registration_number, st.entered_roll_number,
            (SELECT ht.seat_number FROM hall_tickets ht WHERE ht.student_id = st.id AND ht.exam_id = st.exam_id AND ht.status = 'generated' ORDER BY ht.id DESC LIMIT 1) AS seat_number,
            (SELECT CASE WHEN st.password_custom THEN ht.exam_password
                         WHEN e.password_mode = 'roll' THEN st.roll_number
@@ -279,19 +280,41 @@ router.put(
     "/:id",
     uploadStudentFiles,
     asyncHandler(async (req, res) => {
-        const { fullName, phone, gender, address, centreId } = req.body;
+        const { fullName, phone, gender, address, centreId, email, dob, registrationNumber, enteredRollNumber } = req.body;
         if (!fullName || !centreId) {
             throw new ApiError(400, "Full name and centre are required.");
         }
+        const [current] = await query("SELECT id, registered_exam_id FROM students WHERE id = $1", [req.params.id]);
+        if (!current) throw new ApiError(404, "Student not found.");
 
-        const [student] = await query(
-            `UPDATE students SET full_name = $1, phone = $2, gender = $3, address = $4,
-                centre_id = $5,
-                updated_at = now()
-             WHERE id = $6 RETURNING id, roll_number, full_name, status, exam_id`,
-            [fullName, phone || null, gender || null, address || null, centreId, req.params.id]
-        );
-        if (!student) throw new ApiError(404, "Student not found.");
+        // Optional: only changed when the edit form sends them (the Edit Form on Reports > Registrations does).
+        const newEmail = email !== undefined && String(email).trim() ? String(email).trim().toLowerCase() : null;
+        if (newEmail) {
+            const [dupEmail] = await query(
+                "SELECT id FROM students WHERE lower(email) = $1 AND id <> $2 AND registered_exam_id IS NOT DISTINCT FROM $3",
+                [newEmail, current.id, current.registered_exam_id]
+            );
+            if (dupEmail) throw new ApiError(409, "Another candidate of this exam already uses this email.");
+        }
+        const setRegNo = registrationNumber !== undefined;
+        const setRoll = enteredRollNumber !== undefined;
+
+        let student;
+        try {
+            [student] = await query(
+                `UPDATE students SET full_name = $1, phone = $2, gender = $3, address = $4, centre_id = $5,
+                    email = COALESCE($7, email), dob = COALESCE($8::date, dob),
+                    registration_number = CASE WHEN $9::boolean THEN $10 ELSE registration_number END,
+                    entered_roll_number = CASE WHEN $11::boolean THEN $12 ELSE entered_roll_number END,
+                    updated_at = now()
+                 WHERE id = $6 RETURNING id, roll_number, full_name, status, exam_id`,
+                [fullName, phone || null, gender || null, address || null, centreId, current.id, newEmail, dob ? dob : null,
+                 setRegNo, String(registrationNumber || "").trim().slice(0, 40) || null, setRoll, String(enteredRollNumber || "").trim().slice(0, 40) || null]
+            );
+        } catch (error) {
+            if (error.code === "23505") throw new ApiError(409, "This registration number is already used by another candidate of this exam.");
+            throw error;
+        }
         await saveStudentUploads(student.id, req.files);
         res.json({ status: "success", data: student });
     })

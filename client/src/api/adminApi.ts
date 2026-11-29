@@ -114,7 +114,11 @@ export const adminApi = {
 
   registeredExams: {
     list: () => unwrap<RegisteredExam[]>(api.get("/admin/registered-exams")),
-    create: (name: string) => unwrap<RegisteredExam>(api.post("/admin/registered-exams", { name })),
+    create: (name: string, flags?: { registrationNumber?: boolean; rollNumber?: boolean }) =>
+      unwrap<RegisteredExam>(api.post("/admin/registered-exams", { name, ...flags })),
+    // Switch the optional Registration number / Roll number fields of the registration form on or off.
+    update: (id: number, flags: { registrationNumber?: boolean; rollNumber?: boolean }) =>
+      unwrap<RegisteredExam>(api.patch(`/admin/registered-exams/${id}`, flags)),
     remove: (id: number) => api.delete(`/admin/registered-exams/${id}`),
   },
 
