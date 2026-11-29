@@ -55,7 +55,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
   const [sections, setSections] = React.useState<SectionForm[]>([])
   const [logoFile, setLogoFile] = React.useState<File | null>(null)
   const [editingExam, setEditingExam] = React.useState<any>(null)
-  const [editForm, setEditForm] = React.useState({ name: "", centreIds: [] as string[], examDate: "", startTime: "", durationMinutes: "60", notes: "", seatNumberRequired: false, showPhotoSignature: false, livePhotoCapture: false, verificationCloseMinutes: "", verificationOpenMinutes: "", passwordMode: "dob", ownPassword: "" })
+  const [editForm, setEditForm] = React.useState({ name: "", centreIds: [] as string[], examDate: "", startTime: "", durationMinutes: "60", notes: "", seatNumberRequired: false, showPhotoSignature: false, livePhotoCapture: false, verificationCloseMinutes: "", verificationOpenMinutes: "", passwordMode: "dob", ownPassword: "", rollNumberSource: "auto" })
 
   const sectionsIncomplete = sections.some((s) =>
     !s.bankId || (s.mode === "random" ? !s.questionCount : s.questionIds.length === 0)
