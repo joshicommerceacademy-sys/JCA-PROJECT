@@ -55,7 +55,15 @@ async function nextApplicationId() {
     throw new Error("Could not generate an application ID.");
 }
 
+// System-issued registration number for a new candidate, e.g. JCR2610001 (JCR + year + 5-digit running number).
+async function nextRegistrationNumber() {
+    const { query } = require("../db/pool");
+    const [{ n }] = await query("SELECT nextval('registration_number_seq')::int AS n");
+    return `JCR${String(new Date().getFullYear()).slice(-2)}${String(n).padStart(5, "0")}`;
+}
+
 module.exports = {
+    nextRegistrationNumber,
     nextApplicationId,
     nextHallTicketNumber,
     nextStudentRollNumber,

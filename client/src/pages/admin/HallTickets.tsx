@@ -204,8 +204,8 @@ export default function HallTickets() {
           <DialogHeader>
             <DialogTitle>Some emails failed to send</DialogTitle>
             <DialogDescription>
-              {failedSends.length} email(s) could not be delivered. Fix the issue (e.g. invalid address,
-              SMTP limits) and retry.
+              {failedSends.length} email(s) could not be delivered. Fix the issue (e.g. invalid address) and retry.
+              {failedSends.some((f) => /reconnect gmail/i.test(f.error)) && " The Gmail connection has expired: reconnect it first, then press Retry Failed."}
             </DialogDescription>
           </DialogHeader>
           <div className="flex flex-col gap-2 max-h-64 overflow-y-auto">
@@ -217,6 +217,9 @@ export default function HallTickets() {
             ))}
           </div>
           <DialogFooter>
+            {failedSends.some((f) => /reconnect gmail/i.test(f.error)) && (
+              <Button variant="outline" asChild><a href="/admin/settings">Reconnect Gmail</a></Button>
+            )}
             <Button
               onClick={() => setConfirmTarget({ type: "bulk", ids: failedSends.map((f) => f.ticketId) })}
               disabled={bulkSendMutation.isPending}

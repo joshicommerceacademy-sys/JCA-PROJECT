@@ -33,6 +33,8 @@ export default function StudentRegistrationForm() {
   const [signature, setSignature] = React.useState<File | null>(null)
   const [found, setFound] = React.useState<Found | null>(null)
   const [looking, setLooking] = React.useState(false)
+  // First-time candidate: no registration number yet, so the system issues one and emails it.
+  const [isNew, setIsNew] = React.useState(false)
 
   React.useEffect(() => {
     api.get("/public/centres").then((r) => setCentres(r.data.data || [])).catch(() => setCentres([]))
@@ -42,7 +44,7 @@ export default function StudentRegistrationForm() {
   // Look the registration number up once the candidate stops typing.
   React.useEffect(() => {
     const number = form.registrationNumber.trim()
-    if (!exam?.registration_number_required || number.length < 3) { setFound(null); return }
+    if (!exam?.registration_number_required || isNew || number.length < 3) { setFound(null); return }
     const timer = setTimeout(async () => {
       setLooking(true)
       try {
@@ -65,7 +67,7 @@ export default function StudentRegistrationForm() {
       }
     }, 600)
     return () => clearTimeout(timer)
-  }, [form.registrationNumber, exam])
+  }, [form.registrationNumber, exam, isNew])
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -73,6 +75,7 @@ export default function StudentRegistrationForm() {
     setSubmitting(true)
     const fd = new FormData()
     Object.entries(form).forEach(([k, v]) => fd.append(k, v))
+    if (isNew) { fd.set("registrationNumber", ""); fd.append("newRegistration", "true") }
     fd.append("registeredExamId", String(exam.id))
     if (photo) fd.append("photo", photo)
     if (signature) fd.append("signature", signature)
@@ -111,12 +114,31 @@ export default function StudentRegistrationForm() {
               <form className="grid grid-cols-1 gap-4 sm:grid-cols-2" onSubmit={submit}>
                 {exam.registration_number_required && (
                   <div className="flex flex-col gap-1.5 sm:col-span-2">
-                    <Label>Registration Number *</Label>
-                    <Input value={form.registrationNumber} onChange={set("registrationNumber")} required maxLength={40} placeholder="Type your registration number" />
-                    {looking && <p className="text-xs text-muted-foreground">Looking up your details…</p>}
-                    {!looking && found && !found.alreadyApplied && <p className="text-xs text-green-600">Your saved details were found and filled in below. Check them and submit.</p>}
-                    {!looking && found?.alreadyApplied && <p className="text-xs text-destructive">This registration number has already applied for this exam.</p>}
-                    {!looking && !found && form.registrationNumber.trim().length >= 3 && <p className="text-xs text-muted-foreground">New registration number: it will be saved with this registration.</p>}
+                    <Label>Registration Number {isNew ? "" : "*"}</Label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Input
+                        className="min-w-0 flex-1"
+                        value={isNew ? "" : form.registrationNumber}
+                        onChange={set("registrationNumber")}
+                        required={!isNew}
+                        disabled={isNew}
+                        maxLength={40}
+                        placeholder={isNew ? "A registration number will be issued to you" : "Type your registration number"}
+                      />
+                      <Button
+                        type="button"
+                        variant={isNew ? "default" : "outline"}
+                        aria-pressed={isNew}
+                        onClick={() => { setIsNew(!isNew); setFound(null); if (!isNew) setForm({ ...form, registrationNumber: "" }) }}
+                      >
+                        {isNew ? "✓ New registration" : "New registration"}
+                      </Button>
+                    </div>
+                    {isNew && <p className="text-xs text-muted-foreground">First time here? Fill the form below. Your registration number will be emailed to you after you submit; use it for every future exam.</p>}
+                    {!isNew && looking && <p className="text-xs text-muted-foreground">Looking up your details…</p>}
+                    {!isNew && !looking && found && !found.alreadyApplied && <p className="text-xs text-green-600">Your saved details were found and filled in below. Check them and submit.</p>}
+                    {!isNew && !looking && found?.alreadyApplied && <p className="text-xs text-destructive">This registration number has already applied for this exam.</p>}
+                    {!isNew && !looking && !found && form.registrationNumber.trim().length >= 3 && <p className="text-xs text-muted-foreground">New registration number: it will be saved with this registration.</p>}
                   </div>
                 )}
                 {exam.roll_number_field && (

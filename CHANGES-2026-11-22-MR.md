@@ -70,3 +70,13 @@
 - Registrations > exam > menu > Edit Form: candidate chi nave + Edit.
 - Junya schedule nantar parat schedule: candidate navin roll number + desk var parat Allow.
   npm run migrate lagel (registration_number, entered_roll_number, roll_number_source, indexes).
+
+## Version 1.1.10
+- Mail problem ("Google OAuth token refresh failed: Token has been expired or revoked"):
+  * Settings > Email (Gmail): status + "Connect / Reconnect Gmail" button (token database madhe save, Render madhe copy nako) + "Send test email".
+  * Token expire zala tar Hall Tickets error madhe "Reconnect Gmail" button ani bell madhe notification.
+  * Access token cache (pratyek mail la navin token magat nahi), test email button block hot hota te fix.
+  * Mul karan: Google Cloud > OAuth consent screen "Testing" mode (7 divsat token expire). "Publish app" kara.
+  * Render env: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GMAIL_USER, GOOGLE_REDIRECT_URI (=https://SITE/api/email/google/callback).
+- Registration form: Registration number shejari "New registration" button -> system registration number (JCRyy00001) deto ani email karto.
+  npm run migrate lagel.

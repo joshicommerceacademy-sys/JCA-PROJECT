@@ -6,6 +6,8 @@ const { asyncHandler, ApiError } = require("../utils/asyncHandler");
 const { uploadStudentFiles } = require("../middleware/upload");
 const { formatDobPassword } = require("../utils/idGenerators");
 const { saveStudentUploads, copyStudentFiles } = require("../utils/studentFiles");
+const { sendRegistrationNumberEmail } = require("../utils/registrationNumberMail");
+const { nextRegistrationNumber } = require("../utils/idGenerators");
 const { nextApplicationId } = require("../utils/idGenerators");
 const { autoAssignSlots } = require("../utils/slots");
 const { SELECT_TICKET_JOIN } = require("../utils/hallTicketMail");
@@ -175,14 +177,16 @@ router.post("/result-pdf", requireResultOn, asyncHandler(async (req, res) => {
 }));
 
 router.post("/registration", requireRegistrationOn, uploadStudentFiles, asyncHandler(async (req, res) => {
-    const { fullName, email, phone, dob, gender, address, centreId, registeredExamId, registrationNumber, rollNumber } = req.body;
+    const { fullName, email, phone, dob, gender, address, centreId, registeredExamId, registrationNumber, rollNumber, newRegistration } = req.body;
     if (!fullName || !email || !phone || !dob || !centreId || !registeredExamId) {
         throw new ApiError(400, "Exam, full name, email, phone, date of birth and centre are required.");
     }
     const [regExam] = await query("SELECT id, name, registration_number_required, roll_number_field FROM registered_exams WHERE id = $1", [registeredExamId]);
     if (!regExam) throw new ApiError(400, "Please select a valid exam.");
     // The optional fields are only asked for (and only accepted) when this exam's form has them switched on.
-    const regNo = regExam.registration_number_required ? String(registrationNumber || "").trim().slice(0, 40) : "";
+    // "New registration": a first-time candidate has no registration number yet, so the system issues one (and emails it).
+    const isNewRegistration = regExam.registration_number_required && (newRegistration === true || newRegistration === "true");
+    const regNo = regExam.registration_number_required ? (isNewRegistration ? await nextRegistrationNumber() : String(registrationNumber || "").trim().slice(0, 40)) : "";
     const enteredRoll = regExam.roll_number_field ? String(rollNumber || "").trim().slice(0, 40) : "";
     if (regExam.registration_number_required && !regNo) throw new ApiError(400, "Registration number is required.");
     if (regExam.roll_number_field && !enteredRoll) throw new ApiError(400, "Roll number is required.");
@@ -211,14 +215,22 @@ router.post("/registration", requireRegistrationOn, uploadStudentFiles, asyncHan
     // Returning candidate: keep the photo / signature saved with their earlier registration unless new ones were uploaded.
     if (regNo) {
         const [earlier] = await query("SELECT id FROM students WHERE lower(registration_number) = lower($1) AND id <> $2 ORDER BY id DESC LIMIT 1", [regNo, student.id]);
-        if (earlier) await copyStudentFiles(earlier.id, student.id);
+        if (earlier) {
+            await copyStudentFiles(earlier.id, student.id);
+        } else {
+            // A NEW candidate (nobody has used this registration number before): email them their registration number.
+            // Returning candidates already have it, so they get nothing. Sent in the background; a mail problem never fails the registration.
+            sendRegistrationNumberEmail({
+                to: email.trim().toLowerCase(), fullName: fullName.trim(), registrationNumber: regNo, examName: regExam.name, applicationId: student.application_id,
+            }).catch((error) => console.error("Registration number email failed:", error.message));
+        }
     }
     notify({
         type: "registration", title: "New registration", message: `${fullName.trim()} applied for ${regExam.name}`,
         studentId: student.id, studentName: fullName.trim(),
     });
     autoAssignSlots(regExam.id).catch((error) => console.error("Auto batch allocation failed:", error.message));
-    res.status(201).json({ status: "success", message: "Registration submitted. The academy will verify your registration.", data: student });
+    res.status(201).json({ status: "success", message: "Registration submitted. The academy will verify your registration.", data: { ...student, registration_number: regNo || null } });
 }));
 
 // "Track Your Application": status by application ID, and the hall ticket PDF once verified.

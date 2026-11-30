@@ -1,7 +1,8 @@
 const express = require("express");
 const jwt = require("jsonwebtoken");
 const { requireAdmin } = require("../middleware/auth");
-const { sendMail } = require("../utils/mailer");
+const { sendMail, forgetAccessToken, getRefreshToken } = require("../utils/mailer");
+const { query } = require("../db/pool");
 
 const router = express.Router();
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -29,15 +30,23 @@ function htmlPage(title, message, token) {
     return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safeTitle}</title><style>body{font:16px Arial,sans-serif;background:#f5f6fa;padding:32px;color:#202124}.card{max-width:760px;margin:40px auto;background:white;padding:28px;border-radius:12px;box-shadow:0 2px 12px #0001}textarea{width:100%;min-height:100px;box-sizing:border-box;padding:12px}button{padding:10px 16px;background:#6842a6;color:white;border:0;border-radius:6px;cursor:pointer}.warn{color:#a33}</style></head><body><div class="card"><h2>${safeTitle}</h2><p>${safeMessage}</p>${token ? `<h3>Google Refresh Token</h3><p class="warn">हा Token गोपनीय आहे. तो कोणालाही पाठवू नका. Render Environment मध्ये GOOGLE_REFRESH_TOKEN म्हणून सेव्ह करा.</p><textarea id="token" readonly>${escapedToken}</textarea><p><button onclick="navigator.clipboard.writeText(document.getElementById('token').value)">Copy Refresh Token</button></p><p>Render मध्ये Token सेव्ह केल्यानंतर हा Browser Tab बंद करा.</p>` : ""}</div></body></html>`;
 }
 
-router.get("/status", requireAdmin, (req, res) => {
-    const required = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REFRESH_TOKEN", "GMAIL_USER"];
-    const missing = required.filter((key) => !process.env[key]);
+router.get("/status", requireAdmin, async (req, res) => {
+    const missing = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GMAIL_USER"].filter((key) => !process.env[key]);
+    const [row] = await query("SELECT gmail_refresh_token IS NOT NULL AS has_saved_token, gmail_connected_at, gmail_error, gmail_error_at FROM app_settings WHERE id = 1");
+    const hasToken = !!(await getRefreshToken());
     res.json({
         status: "success",
         provider: "gmail_api",
-        configured: missing.length === 0,
-        missing,
+        configured: missing.length === 0 && hasToken,
+        // What still has to be set in Render before Connect Gmail can work (the Google client + redirect address).
+        missing: [...missing, ...(process.env.GOOGLE_REDIRECT_URI ? [] : ["GOOGLE_REDIRECT_URI"])],
         sender: process.env.GMAIL_USER || null,
+        redirectUri: process.env.GOOGLE_REDIRECT_URI || null,
+        tokenSource: row?.has_saved_token ? "saved" : process.env.GOOGLE_REFRESH_TOKEN ? "environment" : null,
+        connectedAt: row?.gmail_connected_at || null,
+        needsReconnect: !!row?.gmail_error,
+        lastError: row?.gmail_error || null,
+        lastErrorAt: row?.gmail_error_at || null,
     });
 });
 
@@ -109,12 +118,14 @@ router.get("/callback", async (req, res) => {
             ));
         }
 
-        console.log(`Gmail OAuth authorization completed for configured sender ${process.env.GMAIL_USER}; refresh token issued. Admin ID: ${payload.adminId}`);
-        return res.send(htmlPage(
-            "Gmail Authorization Successful",
-            `Configured Academy Gmail account: ${process.env.GMAIL_USER}. खालील Refresh Token Render Environment मध्ये GOOGLE_REFRESH_TOKEN म्हणून सेव्ह करा.`,
-            tokenData.refresh_token
-        ));
+        // Saved in the database: no copying into Render. The next email uses it at once.
+        await query(
+            "UPDATE app_settings SET gmail_refresh_token = $1, gmail_connected_at = now(), gmail_error = NULL, gmail_error_at = NULL WHERE id = 1",
+            [tokenData.refresh_token]
+        );
+        forgetAccessToken();
+        console.log(`Gmail OAuth authorization completed for ${process.env.GMAIL_USER}; the new token was saved. Admin ID: ${payload.adminId}`);
+        return res.redirect("/admin/settings?gmail=connected");
     } catch (error) {
         console.error("Gmail OAuth callback error:", error.message);
         return res.status(400).send(htmlPage("Gmail Authorization Failed", error.message));

@@ -664,3 +664,13 @@ ALTER TABLE exams ADD COLUMN IF NOT EXISTS roll_number_source VARCHAR(12) NOT NU
 ALTER TABLE students DROP CONSTRAINT IF EXISTS students_roll_number_key;
 CREATE UNIQUE INDEX IF NOT EXISTS uq_students_roll_per_exam ON students (exam_id, roll_number)
     WHERE roll_number IS NOT NULL AND exam_id IS NOT NULL;
+
+-- ----------------------------------------------------------------
+-- Gmail connection saved in the database (so reconnecting never needs a Render environment change), and
+-- system-issued registration numbers for new candidates.
+-- ----------------------------------------------------------------
+ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS gmail_refresh_token TEXT;
+ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS gmail_connected_at TIMESTAMPTZ;
+ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS gmail_error TEXT;
+ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS gmail_error_at TIMESTAMPTZ;
+CREATE SEQUENCE IF NOT EXISTS registration_number_seq START WITH 10001;

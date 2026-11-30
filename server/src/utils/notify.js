@@ -5,10 +5,10 @@ const { query } = require("../db/pool");
 // (e.g. a candidate switching tabs five times in a minute is one notification, not five).
 async function notify({ type, title, message = null, studentId = null, examId = null, studentName = null, rollNumber = null, dedupeMinutes = 0 }) {
     try {
-        if (dedupeMinutes > 0 && studentId) {
+        if (dedupeMinutes > 0) {
             const [dup] = await query(
                 `SELECT id FROM admin_notifications
-                 WHERE type = $1 AND student_id = $2 AND title = $3 AND created_at > now() - make_interval(mins => $4::int) LIMIT 1`,
+                 WHERE type = $1 AND student_id IS NOT DISTINCT FROM $2 AND title = $3 AND created_at > now() - make_interval(mins => $4::int) LIMIT 1`,
                 [type, studentId, title, dedupeMinutes]
             );
             if (dup) return;

@@ -1,18 +1,19 @@
 import * as React from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
-import { Bell, CalendarClock, ShieldAlert, UserPlus } from "lucide-react"
+import { Bell, CalendarClock, MailWarning, ShieldAlert, UserPlus } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
 import type { AdminNotification } from "@/api/types"
 import { formatDateTime } from "@/lib/formatDate"
 import { cn } from "@/lib/utils"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 
-const ICON = { registration: UserPlus, exam: CalendarClock, suspicious: ShieldAlert }
+const ICON = { registration: UserPlus, exam: CalendarClock, suspicious: ShieldAlert, email: MailWarning }
 const TONE = {
   registration: "bg-primary/10 text-primary",
   exam: "bg-sky-500/10 text-sky-600",
   suspicious: "bg-destructive/10 text-destructive",
+  email: "bg-amber-500/10 text-amber-600",
 }
 
 // The Dashboard bell: new registrations, exam started / stopped / scheduled and suspicious activity
@@ -45,6 +46,7 @@ export function NotificationBell() {
     adminApi.notifications.seen(items.map((x) => x.id)).finally(() => queryClient.invalidateQueries({ queryKey: ["admin-notifications"] }))
     if (n.type === "suspicious" && n.student_id) navigate(`/admin/attendance/${n.student_id}`)
     else if (n.type === "registration") navigate("/admin/reports?tab=registrations")
+    else if (n.type === "email") navigate("/admin/settings")
   }
 
   return (

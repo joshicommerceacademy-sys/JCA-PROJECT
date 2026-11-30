@@ -232,9 +232,21 @@ export interface AttendanceDetails {
   reappears: { id: number; reason: string | null; remaining_minutes: number | null; created_at: string; completed_at: string | null }[]
 }
 
+export interface GmailStatus {
+  configured: boolean
+  missing: string[]
+  sender: string | null
+  redirectUri: string | null
+  tokenSource: "saved" | "environment" | null
+  connectedAt: string | null
+  needsReconnect: boolean
+  lastError: string | null
+  lastErrorAt: string | null
+}
+
 export interface AdminNotification {
   id: number
-  type: "registration" | "exam" | "suspicious"
+  type: "registration" | "exam" | "suspicious" | "email"
   title: string
   message: string | null
   student_id: number | null

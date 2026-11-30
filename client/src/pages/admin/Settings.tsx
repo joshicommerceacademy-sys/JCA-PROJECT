@@ -1,5 +1,6 @@
 import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useSearchParams } from "react-router-dom"
 import { toast } from "sonner"
 import { Settings as SettingsIcon, Hash, Mail, KeyRound, Ban, Link2, Smartphone, ArrowLeft, RotateCw } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
@@ -133,6 +134,69 @@ function ToggleRow({
   )
 }
 
+// Settings > Email: the Gmail connection used for hall ticket and registration number emails. When Google
+// cancels the permission ("Token has been expired or revoked") press Reconnect Gmail - the new permission is
+// saved by the system itself, nothing has to be changed on Render.
+function GmailCard() {
+  const queryClient = useQueryClient()
+  const [params, setParams] = useSearchParams()
+  const { data, isLoading } = useQuery({ queryKey: ["gmail-status"], queryFn: () => adminApi.gmail.status(), refetchInterval: 30_000 })
+
+  React.useEffect(() => {
+    if (params.get("gmail") === "connected") {
+      toast.success("Gmail connected. Emails will be sent again.")
+      queryClient.invalidateQueries({ queryKey: ["gmail-status"] })
+      params.delete("gmail")
+      setParams(params, { replace: true })
+    }
+  }, [params, setParams, queryClient])
+
+  const connect = useMutation({
+    mutationFn: () => adminApi.gmail.authUrl(),
+    onSuccess: (url) => { window.location.href = url },
+    onError: (error) => toast.error(getErrorMessage(error)),
+  })
+  const test = useMutation({
+    mutationFn: () => adminApi.gmail.test(),
+    onSuccess: (r) => { toast.success(r.message); queryClient.invalidateQueries({ queryKey: ["gmail-status"] }) },
+    onError: (error) => { toast.error(getErrorMessage(error)); queryClient.invalidateQueries({ queryKey: ["gmail-status"] }) },
+  })
+
+  const canConnect = !!data && !data.missing.length
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2 text-base"><Mail className="size-4" /> Email (Gmail)</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Status</span>
+          {isLoading ? <span>Checking…</span> : data?.needsReconnect ? <Badge variant="destructive">Connection expired - reconnect</Badge>
+            : data?.configured ? <Badge variant="success">Connected</Badge> : <Badge variant="warning">Not connected</Badge>}
+          {data?.sender && <span className="text-muted-foreground">· sends from {data.sender}</span>}
+        </div>
+        {data?.needsReconnect && data.lastError && <p className="text-sm text-destructive">{data.lastError}</p>}
+        {data && data.missing.length > 0 && (
+          <p className="text-sm text-muted-foreground">
+            Add these in Render (Environment) first: <span className="font-mono">{data.missing.join(", ")}</span>.
+            {data.missing.includes("GOOGLE_REDIRECT_URI") && " GOOGLE_REDIRECT_URI is https://YOUR-SITE/api/email/google/callback and must also be listed under Authorized redirect URIs in Google Cloud."}
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button disabled={!canConnect || connect.isPending} onClick={() => connect.mutate()}>
+            {data?.configured && !data.needsReconnect ? "Reconnect Gmail" : "Connect Gmail"}
+          </Button>
+          <Button variant="outline" disabled={!data?.configured || test.isPending} onClick={() => test.mutate()}>{test.isPending ? "Sending…" : "Send test email"}</Button>
+        </div>
+        <p className="text-xs text-muted-foreground">
+          If this keeps expiring after about 7 days: in Google Cloud Console open APIs &amp; Services &gt; OAuth consent screen and press
+          <strong> Publish app</strong> (move it from Testing to In production). Apps left in Testing lose their email permission every 7 days.
+        </p>
+      </CardContent>
+    </Card>
+  )
+}
+
 export default function Settings() {
   const queryClient = useQueryClient()
   const { data: settings, isLoading } = useQuery<AppSettings>({
@@ -181,6 +245,8 @@ export default function Settings() {
         </h1>
         <p className="text-sm text-muted-foreground">System configuration and exam security options</p>
       </div>
+
+      <GmailCard />
 
       <Card>
         <CardHeader>

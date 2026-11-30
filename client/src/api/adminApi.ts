@@ -2,12 +2,17 @@ import { api } from "./client"
 import type {
   Centre, Standard, Exam, Student, QuestionBank, Question, ExamResult, HallTicket, DashboardStats,
   AttendanceRow, ReappearRequest, ReappearEligibleCandidate, MonitorData, ExamAnalytics, BatchAnalytics,
-  AppSettings, CentreLab, RegisteredExam, ResultEditData, AttendanceDetails, AdminNotification,
+  AppSettings, CentreLab, RegisteredExam, ResultEditData, AttendanceDetails, AdminNotification, GmailStatus,
 } from "./types"
 
 const unwrap = <T,>(promise: Promise<{ data: { data: T } }>) => promise.then((res) => res.data.data)
 
 export const adminApi = {
+  gmail: {
+    status: () => api.get("/email/google/status").then((r) => r.data as GmailStatus),
+    authUrl: () => api.get("/email/google/auth-url").then((r) => r.data.authorizationUrl as string),
+    test: () => api.post("/email/google/test").then((r) => r.data as { message: string }),
+  },
   notifications: {
     list: () => unwrap<{ items: AdminNotification[]; unread: number }>(api.get("/admin/notifications")),
     // Deletes the notifications that were shown (they are gone once seen).
