@@ -674,3 +674,9 @@ ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS gmail_connected_at TIMESTAMPTZ
 ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS gmail_error TEXT;
 ALTER TABLE app_settings ADD COLUMN IF NOT EXISTS gmail_error_at TIMESTAMPTZ;
 CREATE SEQUENCE IF NOT EXISTS registration_number_seq START WITH 10001;
+
+-- ----------------------------------------------------------------
+-- Passing MARKS (not limited to 100). When set, a candidate passes only with at least this many marks;
+-- exams without it keep using passing_percentage.
+-- ----------------------------------------------------------------
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS passing_marks NUMERIC(10,2);

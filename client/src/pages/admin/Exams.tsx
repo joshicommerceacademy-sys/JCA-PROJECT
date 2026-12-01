@@ -27,7 +27,7 @@ import {
 
 const emptyForm = {
   name: "", registeredExamId: "", standardId: "", centreId: "", centreIds: [] as string[], examDate: "", startTime: "",
-  durationMinutes: "60", passingPercentage: "40", notes: "",
+  durationMinutes: "60", passingMarks: "40", notes: "",
   loginWindowMinutes: "30", gracePeriodMinutes: "25", submitButtonAfterMinutes: "0", showProvisionalResult: true,
   compensateLateLogin: true, negativeMarking: false, seatNumberRequired: false, showPhotoSignature: false, livePhotoCapture: false, verificationCloseMinutes: "", verificationOpenMinutes: "", passwordMode: "dob", ownPassword: "", rollNumberSource: "auto",
 }
@@ -55,7 +55,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
   const [sections, setSections] = React.useState<SectionForm[]>([])
   const [logoFile, setLogoFile] = React.useState<File | null>(null)
   const [editingExam, setEditingExam] = React.useState<any>(null)
-  const [editForm, setEditForm] = React.useState({ name: "", centreIds: [] as string[], examDate: "", startTime: "", durationMinutes: "60", notes: "", seatNumberRequired: false, showPhotoSignature: false, livePhotoCapture: false, verificationCloseMinutes: "", verificationOpenMinutes: "", passwordMode: "dob", ownPassword: "" })
+  const [editForm, setEditForm] = React.useState({ name: "", centreIds: [] as string[], examDate: "", startTime: "", durationMinutes: "60", passingMarks: "", notes: "", seatNumberRequired: false, showPhotoSignature: false, livePhotoCapture: false, verificationCloseMinutes: "", verificationOpenMinutes: "", passwordMode: "dob", ownPassword: "" })
 
   const sectionsIncomplete = sections.some((s) =>
     !s.bankId || (s.mode === "random" ? !s.questionCount : s.questionIds.length === 0)
@@ -69,7 +69,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
         centreIds: form.centreIds.length ? form.centreIds.map(Number) : (form.centreId ? [Number(form.centreId)] : []),
         slots: extraSlots.filter((s) => s.examDate && s.startTime),
         durationMinutes: Number(form.durationMinutes),
-        passingPercentage: Number(form.passingPercentage),
+        passingMarks: Number(form.passingMarks),
         loginWindowMinutes: Number(form.loginWindowMinutes),
         gracePeriodMinutes: Number(form.gracePeriodMinutes),
         submitButtonAfterMinutes: Number(form.submitButtonAfterMinutes),
@@ -155,7 +155,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
       name: exam.name || "",
       centreIds: centres?.filter(c => (exam.centre_name || "").split(" / ").includes(c.name)).map(c => String(c.id)) || (exam.centre_id ? [String(exam.centre_id)] : []),
       examDate: String(exam.exam_date || "").slice(0, 10), startTime: String(exam.start_time || "").slice(0, 5),
-      durationMinutes: String(exam.duration_minutes || 60), notes: exam.notes || "", seatNumberRequired: !!exam.seat_number_required, showPhotoSignature: !!exam.show_photo_signature, livePhotoCapture: !!exam.live_photo_capture, verificationCloseMinutes: exam.verification_close_minutes === null || exam.verification_close_minutes === undefined ? "" : String(exam.verification_close_minutes), verificationOpenMinutes: exam.verification_open_minutes === null || exam.verification_open_minutes === undefined ? "" : String(exam.verification_open_minutes),
+      durationMinutes: String(exam.duration_minutes || 60), passingMarks: exam.passing_marks != null ? String(exam.passing_marks) : "", notes: exam.notes || "", seatNumberRequired: !!exam.seat_number_required, showPhotoSignature: !!exam.show_photo_signature, livePhotoCapture: !!exam.live_photo_capture, verificationCloseMinutes: exam.verification_close_minutes === null || exam.verification_close_minutes === undefined ? "" : String(exam.verification_close_minutes), verificationOpenMinutes: exam.verification_open_minutes === null || exam.verification_open_minutes === undefined ? "" : String(exam.verification_open_minutes),
       passwordMode: exam.password_mode || "dob", ownPassword: exam.own_password || "", rollNumberSource: exam.roll_number_source || "auto",
     })
   }
@@ -563,8 +563,9 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
               <Input type="number" min={5} max={300} value={form.durationMinutes} onChange={(e) => setForm({ ...form, durationMinutes: e.target.value })} required />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label>Passing Percentage</Label>
-              <Input type="number" min={1} max={100} value={form.passingPercentage} onChange={(e) => setForm({ ...form, passingPercentage: e.target.value })} required />
+              <Label>Passing Marks</Label>
+              <Input type="number" min={0} step="0.01" value={form.passingMarks} onChange={(e) => setForm({ ...form, passingMarks: e.target.value })} required />
+              <p className="text-xs text-muted-foreground">Any number of marks (not limited to 100). A candidate with fewer marks is shown as Failed.</p>
             </div>
             <div className="flex flex-col gap-1.5">
               <Label>Login Window (minutes before start)</Label>
@@ -701,6 +702,11 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
               <div className="grid gap-1"><Label>Start Time</Label><Input type="time" value={editForm.startTime} onChange={e => setEditForm({ ...editForm, startTime: e.target.value })} required /></div>
             </div>
             <div className="grid gap-1"><Label>Duration (minutes)</Label><Input type="number" min="1" value={editForm.durationMinutes} onChange={e => setEditForm({ ...editForm, durationMinutes: e.target.value })} required /></div>
+            <div className="grid gap-1">
+              <Label>Passing Marks</Label>
+              <Input type="number" min="0" step="0.01" placeholder={editingExam?.passing_percentage ? `Empty = ${editingExam.passing_percentage}% pass mark` : "Empty = unchanged"} value={editForm.passingMarks} onChange={e => setEditForm({ ...editForm, passingMarks: e.target.value })} />
+              <p className="text-xs text-muted-foreground">Any number of marks. Results already given are checked again against it.</p>
+            </div>
             <div className="grid gap-1"><Label>Open Verification Desk before exam start (minutes)</Label><Input type="number" min="0" max="600" placeholder="Empty = open from the start" value={editForm.verificationOpenMinutes} onChange={e => setEditForm({ ...editForm, verificationOpenMinutes: e.target.value })} /></div>
             <div className="grid gap-1"><Label>Close Verification Desk after exam start (minutes)</Label><Input type="number" min="0" max="600" placeholder="Empty = stays open" value={editForm.verificationCloseMinutes} onChange={e => setEditForm({ ...editForm, verificationCloseMinutes: e.target.value })} /></div>
             <div className="flex items-center gap-2"><Switch id="editSeat" checked={editForm.seatNumberRequired} onCheckedChange={(c) => setEditForm({ ...editForm, seatNumberRequired: c })} /><Label htmlFor="editSeat" className="font-normal">Seating Arrangement</Label></div>
@@ -865,7 +871,7 @@ function SectionsEditor({
                     <Input
                       type="number"
                       min={1}
-                      max={100}
+                      max={5000}
                       value={section.questionCount}
                       onChange={(e) => setSections((prev) => prev.map((s, idx) => (idx === i ? { ...s, questionCount: e.target.value } : s)))}
                       required

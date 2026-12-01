@@ -42,7 +42,13 @@ async function gradeAttempt(attempt, exam) {
     }
 
     const percentage = totalMarks > 0 ? Number(((marksObtained / totalMarks) * 100).toFixed(2)) : 0;
-    const resultStatus = percentage >= Number(exam.passing_percentage) ? "passed" : "failed";
+    // Pass mark: the exam's Passing Marks when it has them (any number, not limited to 100), otherwise the old
+    // Passing Percentage. Below the pass mark the result is "failed".
+    const hasPassingMarks = exam.passing_marks !== null && exam.passing_marks !== undefined && exam.passing_marks !== "";
+    const passed = hasPassingMarks
+        ? marksObtained + 1e-9 >= Number(exam.passing_marks)
+        : percentage >= Number(exam.passing_percentage);
+    const resultStatus = passed ? "passed" : "failed";
 
     return {
         totalQuestions: questions.length, correct, wrong, unanswered,

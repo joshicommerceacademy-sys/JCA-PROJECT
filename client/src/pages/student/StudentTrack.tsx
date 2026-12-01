@@ -95,6 +95,7 @@ function TrackEntry() {
             >
               <Input className="max-w-xs font-mono uppercase" placeholder="JCA-XXXXXX" value={trackId} onChange={(e) => setTrackId(e.target.value)} />
               <Button type="submit" disabled={!trackId.trim()}>Track</Button>
+              <Button type="button" variant="outline" asChild><Link to="/student/find-tracking">Find tracking number</Link></Button>
             </form>
           </CardContent>
         </Card>

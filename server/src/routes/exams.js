@@ -19,6 +19,19 @@ const { buildActivityLogPdf, collectActivityRows } = require("../utils/activityL
 // Exam login password mode: dob (default) | system | roll (the candidate's roll number) | own (needs the password the admin typed in).
 // How the roll number is decided: auto (system generated) | registration (the candidate's registration number) |
 // entered (the roll number the candidate typed on the registration form). The last two need that field on the form.
+// Passing marks: any number from 0 up to the exam's total marks (the old 100 limit applied to a percentage, not to marks).
+// null / empty = not set (the old Passing Percentage is used).
+async function parsePassingMarks(value, questionIds) {
+    if (value === undefined || value === null || value === "") return null;
+    const marks = Number(value);
+    if (!Number.isFinite(marks) || marks < 0) throw new ApiError(400, "Passing marks must be 0 or more.");
+    if (questionIds && questionIds.length) {
+        const [row] = await query("SELECT COALESCE(SUM(marks), 0)::float AS total FROM questions WHERE id = ANY($1::int[])", [questionIds]);
+        if (marks > row.total) throw new ApiError(400, `Passing marks (${marks}) cannot be more than the total marks of the exam (${row.total}).`);
+    }
+    return marks;
+}
+
 async function parseRollSource(source, registeredExamId) {
     const value = ["auto", "registration", "entered"].includes(source) ? source : "auto";
     if (value === "auto") return value;
@@ -296,6 +309,7 @@ router.post(
         const resolvedSections = await resolveSections(sectionList);
 
         const totalQuestionCount = resolvedSections.reduce((sum, s) => sum + s.questionIds.length, 0);
+        const passingMarks = await parsePassingMarks(req.body.passingMarks, resolvedSections.reduce((all, s) => all.concat(s.questionIds), []));
 
         // The per-exam toggle only means anything when the admin has turned the feature on
         // globally in Settings — silently ignore it (rather than error) if seatNumberRequired
@@ -358,7 +372,7 @@ router.post(
             // (spread evenly) and get their hall tickets; verified ones are emailed in the background.
             // A failure here must not undo the scheduled exam.
             let ticketCount = 0;
-            await query("UPDATE exams SET roll_number_source = $1 WHERE id = ANY($2::int[])", [rollSource, createdExams.map((e) => e.id)]);
+            await query("UPDATE exams SET roll_number_source = $1, passing_marks = $3 WHERE id = ANY($2::int[])", [rollSource, createdExams.map((e) => e.id), passingMarks]);
             if (regId) {
                 try {
                     ticketCount = (await autoAssignSlots(regId, { newSlotIds: createdExams.map((e) => e.id) })).assigned;
@@ -518,6 +532,17 @@ router.put(
     asyncHandler(async (req, res) => {
         const { name, centreId, centreIds, examDate, startTime, durationMinutes, notes, seatNumberRequired, showPhotoSignature, livePhotoCapture, verificationCloseMinutes, verificationOpenMinutes, passwordMode, ownPassword } = req.body;
         const pw = parsePasswordMode(passwordMode, ownPassword);
+        if (req.body.passingMarks !== undefined && req.body.passingMarks !== "" && req.body.passingMarks !== null) {
+            const [qs] = await query("SELECT COALESCE(array_agg(question_id), '{}') AS ids FROM exam_questions WHERE exam_id = $1", [req.params.id]);
+            const marks = await parsePassingMarks(req.body.passingMarks, qs ? qs.ids : []);
+            await query("UPDATE exams SET passing_marks = $1 WHERE id = $2", [marks, req.params.id]);
+            // Results already given are judged again against the new pass mark.
+            await query(
+                `UPDATE exam_attempts SET result_status = CASE WHEN marks_obtained + 0.000000001 >= $1 THEN 'passed' ELSE 'failed' END
+                 WHERE exam_id = $2 AND status = 'submitted' AND marks_obtained IS NOT NULL`,
+                [marks, req.params.id]
+            );
+        }
         if (req.body.rollNumberSource !== undefined) {
             const [cur] = await query("SELECT registered_exam_id FROM exams WHERE id = $1", [req.params.id]);
             if (!cur) throw new ApiError(404, "Exam not found.");

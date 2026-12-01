@@ -43,6 +43,8 @@ export interface Exam {
   show_provisional_result: boolean
   compensate_late_login: boolean
   passing_percentage: string
+  // Pass mark in marks (any number); empty = the passing percentage is used
+  passing_marks?: string | null
   status: "upcoming" | "ongoing" | "completed" | "cancelled"
   notes: string | null
   started_at: string | null

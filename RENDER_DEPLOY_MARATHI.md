@@ -1,3 +1,22 @@
+# Render var deploy (sopa version)
+
+1. Hya folder madhle **sagle files** GitHub repo chya **root** la thevā (package.json, render.yaml, client/, server/ -> repo madhe thet disle pahije;
+   ekhada vegla folder aat nako).
+2. Render -> **New -> Blueprint** -> repo nivda. `render.yaml` apoap vachla jaato.
+3. Environment madhe: `DATABASE_URL` (Neon), `JWT_SECRET` (motha random text), `CLIENT_ORIGIN` ani `PUBLIC_APP_URL` (= tumchi Render site cha address).
+   Gmail sathi: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GMAIL_USER`, `GOOGLE_REDIRECT_URI`.
+4. Deploy. Build madhe: client + server install -> client build (vite) -> `npm run migrate` (database tables) hote.
+5. Health check: https://TUMCHI-SITE/api/health
+
+Common deploy errors ani upay:
+* `vite: not found` / `tsc: not found`  -> Ata fix ahe (client dev tools build madhe install hotat).
+* `Cannot find package.json`            -> files repo chya root la nahit (step 1).
+* `Unsupported engine / Node version`   -> Node 22.12 set ahe (`NODE_VERSION` ani `.node-version`).
+* `migrate` error / `DATABASE_URL`      -> `DATABASE_URL` Render Environment madhe takla ka te pahā (Neon "pooled" kinva direct, ssl chalu).
+* Site chalu zali pan blank             -> `npm run build` ne `client/dist` banle ka te Render log madhe pahā.
+
+---
+
 # Joshi's Commerce Academy — Render Deployment (मराठी)
 
 हा project **React + Vite + Express + PostgreSQL (Neon)** वापरतो. या package मध्ये Render साठी single Web Service setup तयार केले आहे.

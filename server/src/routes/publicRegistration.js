@@ -234,6 +234,38 @@ router.post("/registration", requireRegistrationOn, uploadStudentFiles, asyncHan
 }));
 
 // "Track Your Application": status by application ID, and the hall ticket PDF once verified.
+// "Find my tracking number": the candidate gives the mobile number or Gmail they registered with and gets back their
+// name and tracking (application) number(s) - nothing else. Limited per IP so numbers cannot be guessed in bulk.
+const findHits = new Map();
+router.post("/find-application", asyncHandler(async (req, res) => {
+    const ip = req.ip || "unknown";
+    const now = Date.now();
+    const recent = (findHits.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
+    if (recent.length >= 10) throw new ApiError(429, "Too many searches. Please wait a few minutes and try again.");
+    recent.push(now);
+    findHits.set(ip, recent);
+
+    const raw = String((req.body && req.body.contact) || "").trim();
+    if (!raw) throw new ApiError(400, "Enter your mobile number or Gmail ID.");
+    let rows;
+    if (raw.includes("@")) {
+        rows = await query(
+            "SELECT full_name, application_id FROM students WHERE lower(email) = lower($1) AND application_id IS NOT NULL ORDER BY id DESC LIMIT 10",
+            [raw]
+        );
+    } else {
+        const digits = raw.replace(/\D/g, "");
+        if (digits.length < 10) throw new ApiError(400, "Enter a valid 10-digit mobile number or a Gmail ID.");
+        rows = await query(
+            `SELECT full_name, application_id FROM students
+             WHERE right(regexp_replace(coalesce(phone, ''), '\\D', '', 'g'), 10) = $1 AND application_id IS NOT NULL
+             ORDER BY id DESC LIMIT 10`,
+            [digits.slice(-10)]
+        );
+    }
+    res.json({ status: "success", data: rows.map((r) => ({ fullName: r.full_name, applicationId: r.application_id })) });
+}));
+
 router.get("/track/:applicationId", asyncHandler(async (req, res) => {
     const id = String(req.params.applicationId || "").trim().toUpperCase();
     const [row] = await query(

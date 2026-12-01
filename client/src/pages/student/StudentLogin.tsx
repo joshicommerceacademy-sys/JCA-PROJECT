@@ -7,6 +7,7 @@ import { studentApi } from "@/api/studentApi"
 import { getErrorMessage } from "@/api/client"
 import { formatDate } from "@/lib/formatDate"
 import { Button } from "@/components/ui/button"
+import { enterFullscreen } from "@/lib/fullscreen"
 import { SelectionBanner, saveSelection, clearSelection } from "@/components/student/SelectionBanner"
 import jcaBadge from "@/assets/jca-badge.png"
 import { Input } from "@/components/ui/input"
@@ -58,6 +59,8 @@ export default function StudentLogin() {
   // Once an exam is picked, fetch its access password, show it, then auto-submit — no typing,
   // no separate click needed (a manual Continue button is still there as a fallback/retry).
   async function handleSelectExam(id: string) {
+    // Picking the exam is a click, so the Select Roll Number page that follows can open in full screen.
+    enterFullscreen()
     setExamId(id)
     setExamPassword("")
     const picked = exams?.find((e) => String(e.id) === id)

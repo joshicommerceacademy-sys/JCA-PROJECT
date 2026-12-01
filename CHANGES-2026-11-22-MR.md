@@ -80,3 +80,11 @@
   * Render env: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GMAIL_USER, GOOGLE_REDIRECT_URI (=https://SITE/api/email/google/callback).
 - Registration form: Registration number shejari "New registration" button -> system registration number (JCRyy00001) deto ani email karto.
   npm run migrate lagel.
+
+## Version 1.1.11
+- Passing Marks: ata marks madhe (100 chi limit nahi). Exam create/edit madhe "Passing Marks". Candidacha marks tyapekshा kami asel tar result "Failed".
+  Junya exams (passing marks nahi) pahilya sarkhe percentage ne. Section madhe questions chi limit 100 -> 5000.
+  npm run migrate lagel (exams.passing_marks).
+- Track Your Application: "Find tracking number" -> mobile number kiwa Gmail takla ki nav + tracking number (fakt te dogh).
+- Exam select kelyavar Select Roll Number page full screen madhe.
+- Render deploy: build madhe client chi dev tools (vite) install hotat, build type errors var thambat nahi, Node 22.12, render.yaml root la.
