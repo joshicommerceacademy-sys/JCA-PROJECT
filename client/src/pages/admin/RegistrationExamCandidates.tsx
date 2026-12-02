@@ -2,7 +2,7 @@ import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useParams } from "react-router-dom"
 import { toast } from "sonner"
-import { ArrowLeft, FilePenLine, KeyRound, Menu, ShieldCheck, Trash2 } from "lucide-react"
+import { ArrowLeft, FilePenLine, KeyRound, Menu, ShieldCheck, Trash2, DownloadCloud } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
 import { getErrorMessage } from "@/api/client"
 import type { Student } from "@/api/types"
@@ -55,6 +55,40 @@ export default function RegistrationExamCandidates() {
     onError: (e) => toast.error(getErrorMessage(e)),
   })
 
+  const pullCandidateMutation = useMutation({
+    mutationFn: (studentId: number) => adminApi.students.assignSlot(studentId, Number(reg?.scheduled_exam_id)),
+    onSuccess: (_d, studentId) => {
+      queryClient.invalidateQueries({ queryKey: ["students"] })
+      queryClient.invalidateQueries({ queryKey: ["registered-exams"] })
+      queryClient.invalidateQueries({ queryKey: ["hall-tickets"] })
+      toast.success("Candidate data pulled and linked to the scheduled exam.")
+      // After a pull, show the candidate's full registration data.
+      const st = list.find((x) => x.id === studentId)
+      if (st) setDetailStudent(st)
+    },
+    onError: (e) => toast.error(getErrorMessage(e)),
+  })
+
+  // When the exam is scheduled, every candidate of this registration is pulled automatically.
+  const autoPulled = React.useRef<Set<number>>(new Set())
+  const scheduledId = reg?.scheduled_exam_id ?? null
+  React.useEffect(() => {
+    if (!scheduledId || !students) return
+    const todo = students.filter((st) => st.exam_id !== scheduledId && !autoPulled.current.has(st.id))
+    if (todo.length === 0) return
+    todo.forEach((st) => autoPulled.current.add(st.id))
+    ;(async () => {
+      let pulled = 0
+      for (const st of todo) {
+        try { await adminApi.students.assignSlot(st.id, scheduledId); pulled += 1 } catch { /* left for manual pull */ }
+      }
+      queryClient.invalidateQueries({ queryKey: ["students"] })
+      queryClient.invalidateQueries({ queryKey: ["registered-exams"] })
+      queryClient.invalidateQueries({ queryKey: ["hall-tickets"] })
+      if (pulled) toast.success(`${pulled} candidate(s) pulled into the scheduled exam.`)
+    })()
+  }, [students, scheduledId, queryClient])
+
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -82,7 +116,9 @@ export default function RegistrationExamCandidates() {
 
       <Card>
         <CardHeader className="flex-row flex-wrap items-center justify-between gap-3">
-          <CardTitle className="text-base">Candidates ({list.length})</CardTitle>
+          <CardTitle className="flex items-center gap-2 text-base">
+            Candidates <span className="inline-flex min-w-8 justify-center rounded-md bg-primary px-2.5 py-0.5 text-sm font-semibold text-primary-foreground">{list.length}</span>
+          </CardTitle>
           <Button size="sm" disabled={!pending.length || verifyMutation.isPending} onClick={() => verifyMutation.mutate(pending.map((x) => x.id))}>
             <ShieldCheck className="size-4" /> Verify All ({pending.length})
           </Button>
@@ -110,16 +146,23 @@ export default function RegistrationExamCandidates() {
                 {list.map((s) => (
                   <TableRow key={s.id}>
                     <TableCell>
-                      <button type="button" onClick={() => setDetailStudent(s)} className="flex items-center gap-2 text-left hover:opacity-80" title="View full registration details">
+                      <div className="flex items-center gap-2 text-left">
                         <Avatar className="size-8">
                           {s.photo_url && <AvatarImage src={s.photo_url} />}
                           <AvatarFallback className="p-0"><PhotoFallback /></AvatarFallback>
                         </Avatar>
                         <div>
-                          <p className="font-medium leading-tight text-primary hover:underline">{s.full_name}</p>
+                          <button type="button" onClick={() => setDetailStudent(s)} className="text-left font-medium leading-tight text-primary hover:underline" title="View full registration details">{s.full_name}</button>
                           <p className="text-xs leading-tight text-muted-foreground">{s.email}</p>
+                          {reg?.scheduled_exam_id && (
+                            <Button type="button" size="sm" variant="outline" className="mt-1 h-6 px-2 text-[11px]"
+                              disabled={pullCandidateMutation.isPending}
+                              onClick={() => pullCandidateMutation.mutate(s.id)}>
+                              <DownloadCloud className="mr-1 size-3" /> Pull Candidate Data
+                            </Button>
+                          )}
                         </div>
-                      </button>
+                      </div>
                     </TableCell>
                     <TableCell className="font-mono text-xs">{s.application_id || "—"}</TableCell>
                     <TableCell className="font-mono text-xs">{s.roll_number || "—"}</TableCell>

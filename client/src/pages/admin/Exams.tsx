@@ -1,3 +1,4 @@
+import { ProcessingIndicator, useVisiblePending } from "@/components/ui/processing-indicator"
 import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -13,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Switch } from "@/components/ui/switch"
 import type { RegisteredExam } from "@/api/types"
+import { questionPreview } from "@/components/QuestionText"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
@@ -29,7 +31,7 @@ const emptyForm = {
   name: "", registeredExamId: "", standardId: "", centreId: "", centreIds: [] as string[], examDate: "", startTime: "",
   durationMinutes: "60", passingMarks: "40", notes: "",
   loginWindowMinutes: "30", gracePeriodMinutes: "25", submitButtonAfterMinutes: "0", showProvisionalResult: true,
-  compensateLateLogin: true, negativeMarking: false, seatNumberRequired: false, showPhotoSignature: false, livePhotoCapture: false, verificationCloseMinutes: "", verificationOpenMinutes: "", passwordMode: "dob", ownPassword: "", rollNumberSource: "auto",
+  compensateLateLogin: true, negativeMarking: false, seatNumberRequired: false, showPhotoSignature: false, calculatorAllowed: false, livePhotoCapture: false, calculatorAllowed: false, verificationCloseMinutes: "", verificationOpenMinutes: "", passwordMode: "dob", ownPassword: "", rollNumberSource: "auto",
 }
 
 type SectionForm = { bankId: string; mode: "random" | "manual"; questionCount: string; questionIds: number[] }
@@ -51,6 +53,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
   const [newRegNeedsRoll, setNewRegNeedsRoll] = React.useState(false)
   const [bankExam, setBankExam] = React.useState<any>(null)
   const [bankSections, setBankSections] = React.useState<SectionForm[]>([{ ...emptySection }])
+  const [pullDone, setPullDone] = React.useState(false)
   const [form, setForm] = React.useState(emptyForm)
   const [sections, setSections] = React.useState<SectionForm[]>([])
   const [logoFile, setLogoFile] = React.useState<File | null>(null)
@@ -92,6 +95,9 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
     },
     onSuccess: (_data, _vars) => {
       queryClient.invalidateQueries({ queryKey: ["exams"] })
+      queryClient.invalidateQueries({ queryKey: ["registered-exams"] })
+      queryClient.invalidateQueries({ queryKey: ["students"] })
+      queryClient.invalidateQueries({ queryKey: ["hall-tickets"] })
       toast.success("Exam scheduled")
       setOpen(false)
       setForm(emptyForm)
@@ -132,8 +138,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["exams"] })
       toast.success("Question bank linked")
-      setBankExam(null)
-      setBankSections([{ ...emptySection }])
+      setPullDone(true)
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   })
@@ -144,6 +149,18 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
   const unscheduledRegistered = (registered || []).filter((r) => !scheduledRegIds.has(r.id))
   const selectedRegistered = registered?.find((r) => String(r.id) === form.registeredExamId)
 
+  const bankProcessing = useVisiblePending(bankMutation.isPending)
+  const { data: pull } = useQuery({
+    queryKey: ["pull-progress", bankExam?.id],
+    queryFn: () => adminApi.exams.pullProgress(bankExam.id),
+    enabled: !!bankExam && (bankMutation.isPending || pullDone),
+    refetchInterval: bankMutation.isPending ? 500 : false,
+  })
+  function closeBank() {
+    setBankExam(null)
+    setBankSections([{ ...emptySection }])
+    setPullDone(false)
+  }
   const editMutation = useMutation({
     mutationFn: () => adminApi.exams.update(editingExam.id, { ...editForm, centreId: editForm.centreIds[0], centreIds: editForm.centreIds.map(Number), durationMinutes: Number(editForm.durationMinutes) }),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["exams"] }); toast.success("Exam details and centres updated"); setEditingExam(null) },
@@ -155,7 +172,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
       name: exam.name || "",
       centreIds: centres?.filter(c => (exam.centre_name || "").split(" / ").includes(c.name)).map(c => String(c.id)) || (exam.centre_id ? [String(exam.centre_id)] : []),
       examDate: String(exam.exam_date || "").slice(0, 10), startTime: String(exam.start_time || "").slice(0, 5),
-      durationMinutes: String(exam.duration_minutes || 60), passingMarks: exam.passing_marks != null ? String(exam.passing_marks) : "", notes: exam.notes || "", seatNumberRequired: !!exam.seat_number_required, showPhotoSignature: !!exam.show_photo_signature, livePhotoCapture: !!exam.live_photo_capture, verificationCloseMinutes: exam.verification_close_minutes === null || exam.verification_close_minutes === undefined ? "" : String(exam.verification_close_minutes), verificationOpenMinutes: exam.verification_open_minutes === null || exam.verification_open_minutes === undefined ? "" : String(exam.verification_open_minutes),
+      durationMinutes: String(exam.duration_minutes || 60), passingMarks: exam.passing_marks != null ? String(exam.passing_marks) : "", notes: exam.notes || "", seatNumberRequired: !!exam.seat_number_required, calculatorAllowed: !!exam.calculator_allowed, showPhotoSignature: !!exam.show_photo_signature, livePhotoCapture: !!exam.live_photo_capture, verificationCloseMinutes: exam.verification_close_minutes === null || exam.verification_close_minutes === undefined ? "" : String(exam.verification_close_minutes), verificationOpenMinutes: exam.verification_open_minutes === null || exam.verification_open_minutes === undefined ? "" : String(exam.verification_open_minutes),
       passwordMode: exam.password_mode || "dob", ownPassword: exam.own_password || "", rollNumberSource: exam.roll_number_source || "auto",
     })
   }
@@ -283,7 +300,6 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Exam Schedule</h1>
-          <p className="text-sm text-muted-foreground">Schedule exams and freeze their question set</p>
         </div>
         <Button onClick={() => setOpen(true)}>
           <Plus /> Schedule Exam
@@ -348,7 +364,12 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
                       </Button>
                     </div>
                   </TableCell>
-                  <TableCell>{e.candidate_count}</TableCell>
+                  <TableCell>
+                    <div className="flex flex-col items-start gap-1">
+                      <button type="button" onClick={() => e.registered_exam_id ? navigate(`/admin/reports/registrations/${e.registered_exam_id}`) : toast.error("This exam is not linked to registration records.")} className="inline-flex min-w-8 justify-center rounded-md bg-primary px-2.5 py-0.5 text-sm font-semibold text-primary-foreground hover:opacity-85" title="Open registration records and sync candidates">{e.pulled_count ?? e.candidate_count}</button>
+                      {e.registered_exam_id && <span className="text-[10px] font-medium text-success">{Number(e.pulled_count ?? 0) > 0 ? "Successful" : "Pending sync"}</span>}
+                    </div>
+                  </TableCell>
                   <TableCell>
                     {/* Automatic: Upcoming -> Running (after Start Exam) -> Completed (after Stop Exam). */}
                     {e.status === "cancelled" ? (
@@ -476,7 +497,6 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
               <Switch id="showPhotoSignature" checked={form.showPhotoSignature} onCheckedChange={(c) => setForm({ ...form, showPhotoSignature: c })} />
               <Label htmlFor="showPhotoSignature" className="flex flex-col items-start gap-0.5 font-normal">
                 <span>Show candidate photo and signature on the exam page</span>
-                <span className="text-xs text-muted-foreground">The candidate's name is always shown. Turn this on to also show their photo and signature.</span>
               </Label>
             </div>
             <div className="flex flex-col gap-1.5 sm:col-span-2">
@@ -530,7 +550,6 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
                   </label>
                 })}
               </div>
-              <p className="text-xs text-muted-foreground">The selected centres will be shown beside the exam name on the student exam selection page.</p>
             </div>
             <div className="flex flex-col gap-1.5">
               <Label>Exam Date</Label>
@@ -554,10 +573,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
                   <Button type="button" variant="ghost" size="icon" onClick={() => setExtraSlots((prev) => prev.filter((_, idx) => idx !== i))}><Trash2 className="size-4 text-destructive" /></Button>
                 </div>
               ))}
-              {extraSlots.length > 0 && (
-                <p className="text-xs text-muted-foreground">Each slot becomes its own row in the schedule. Assign candidates to a slot in Reports &rarr; Registrations (a candidate belongs to one slot).</p>
-              )}
-            </div>
+                          </div>
             <div className="flex flex-col gap-1.5">
               <Label>Duration (minutes)</Label>
               <Input type="number" min={5} max={300} value={form.durationMinutes} onChange={(e) => setForm({ ...form, durationMinutes: e.target.value })} required />
@@ -565,7 +581,6 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
             <div className="flex flex-col gap-1.5">
               <Label>Passing Marks</Label>
               <Input type="number" min={0} step="0.01" value={form.passingMarks} onChange={(e) => setForm({ ...form, passingMarks: e.target.value })} required />
-              <p className="text-xs text-muted-foreground">Any number of marks (not limited to 100). A candidate with fewer marks is shown as Failed.</p>
             </div>
             <div className="flex flex-col gap-1.5">
               <Label>Login Window (minutes before start)</Label>
@@ -578,7 +593,6 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
             <div className="flex flex-col gap-1.5">
               <Label>Show Submit Button After (minutes)</Label>
               <Input type="number" min={0} max={300} value={form.submitButtonAfterMinutes} onChange={(e) => setForm({ ...form, submitButtonAfterMinutes: e.target.value })} required />
-              <p className="text-xs text-muted-foreground">0 means the Submit/Done Exam button is available immediately.</p>
             </div>
             <div className="flex items-center gap-2 sm:col-span-2">
               <Switch
@@ -624,14 +638,18 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
               <Switch id="seatNumberRequired" checked={form.seatNumberRequired} onCheckedChange={(c) => setForm({ ...form, seatNumberRequired: c })} />
               <Label htmlFor="seatNumberRequired" className="flex flex-col items-start gap-0.5 font-normal">
                 <span>Seating Arrangement</span>
-                <span className="text-xs text-muted-foreground">At the Verification Desk, every Allowed candidate is given the next free seat from the labs and seat numbers set on the Centres page.</span>
               </Label>
             </div>
             <div className="flex items-start gap-2 sm:col-span-2">
               <Switch id="livePhotoCapture" checked={form.livePhotoCapture} onCheckedChange={(c) => setForm({ ...form, livePhotoCapture: c })} />
               <Label htmlFor="livePhotoCapture" className="flex flex-col items-start gap-0.5 font-normal">
                 <span>Live Photo Capture</span>
-                <span className="text-xs text-muted-foreground">The camera opens automatically when a candidate is Allowed at the Verification Desk.</span>
+              </Label>
+            </div>
+            <div className="flex items-start gap-2 sm:col-span-2">
+              <Switch id="calculatorAllowed" checked={form.calculatorAllowed} onCheckedChange={(c) => setForm({ ...form, calculatorAllowed: c })} />
+              <Label htmlFor="calculatorAllowed" className="flex flex-col items-start gap-0.5 font-normal">
+                <span>Calculator</span>
               </Label>
             </div>
             <RollNumberSourceField idPrefix="create" value={form.rollNumberSource} reg={selectedRegistered} onChange={(v) => setForm({ ...form, rollNumberSource: v })} />
@@ -639,12 +657,10 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
             <div className="flex flex-col gap-1.5 sm:col-span-2">
               <Label>Open Verification Desk before exam start (minutes)</Label>
               <Input type="number" min={0} max={600} placeholder="Leave empty to open from the start" value={form.verificationOpenMinutes} onChange={(e) => setForm({ ...form, verificationOpenMinutes: e.target.value })} />
-              <p className="text-xs text-muted-foreground">The Verification Desk accepts Allow only between this opening time and the closing time below.</p>
             </div>
             <div className="flex flex-col gap-1.5 sm:col-span-2">
               <Label>Close Verification Desk after exam start (minutes)</Label>
               <Input type="number" min={0} max={600} placeholder="Leave empty to keep it open" value={form.verificationCloseMinutes} onChange={(e) => setForm({ ...form, verificationCloseMinutes: e.target.value })} />
-              <p className="text-xs text-muted-foreground">After this many minutes from the exam start, candidates can no longer be Allowed (the desk shows "Verification desk is closed") and anyone not Allowed is marked Absent.</p>
             </div>
             <div className="flex flex-col gap-1.5 sm:col-span-2">
               <Label>Exam Logo (optional)</Label>
@@ -675,14 +691,46 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
           </form>
         </DialogContent>
       </Dialog>
-      <Dialog open={!!bankExam} onOpenChange={(v) => !v && setBankExam(null)}>
+      <Dialog open={!!bankExam} onOpenChange={(v) => !v && !bankMutation.isPending && closeBank()}>
         <DialogContent className="sm:max-w-xl">
           <DialogHeader><DialogTitle>Question Bank — {bankExam?.name}</DialogTitle></DialogHeader>
           <form className="grid grid-cols-1 gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); bankMutation.mutate() }}>
             <SectionsEditor sections={bankSections} setSections={setBankSections} banks={banks} />
-            <p className="text-xs text-muted-foreground sm:col-span-2">Saving replaces any question bank already linked to this exam. Not possible once candidates have started.</p>
-            <DialogFooter className="sm:col-span-2">
-              <Button type="submit" disabled={bankMutation.isPending || bankIncomplete}>{bankMutation.isPending ? "Saving..." : "Link Question Bank"}</Button>
+            {(bankMutation.isPending || pullDone) && pull && pull.sections.length > 0 && (() => {
+              const done = pull.sections.filter((x) => x.status === "done").length
+              const percent = Math.round((done / pull.sections.length) * 100)
+              return (
+                <div className="sm:col-span-2 rounded-lg border p-3 text-sm">
+                  <div className="mb-2 flex items-center justify-between font-semibold">
+                    <span>Question bank pull</span>
+                    <span>{percent}%</span>
+                  </div>
+                  <div className="mb-3 h-2 w-full overflow-hidden rounded bg-muted">
+                    <div className="h-2 rounded bg-success transition-all" style={{ width: `${percent}%` }} />
+                  </div>
+                  <ul className="flex flex-col gap-1.5">
+                    {pull.sections.map((x) => {
+                      const bank = banks?.find((b) => b.id === x.bankId)
+                      return (
+                        <li key={x.ordinal} className="flex items-center justify-between gap-2">
+                          <span>{x.ordinal}. {bank?.name || `Bank ${x.bankId}`}</span>
+                          {x.status === "running" && <span className="font-medium text-success">Running</span>}
+                          {x.status === "pending" && <span className="text-muted-foreground">Pending</span>}
+                          {x.status === "done" && <span className="font-medium">Done · {x.pulled} questions</span>}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
+              )
+            })()}
+            <DialogFooter className="sm:col-span-2 sm:items-center sm:justify-between">
+              <ProcessingIndicator active={bankProcessing} />
+              {pullDone ? (
+                <Button type="button" onClick={closeBank}>Close</Button>
+              ) : (
+                <Button type="submit" disabled={bankMutation.isPending || bankIncomplete}>{bankMutation.isPending ? "Processing..." : "Link Question Bank"}</Button>
+              )}
             </DialogFooter>
           </form>
         </DialogContent>
@@ -705,12 +753,12 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
             <div className="grid gap-1">
               <Label>Passing Marks</Label>
               <Input type="number" min="0" step="0.01" placeholder={editingExam?.passing_percentage ? `Empty = ${editingExam.passing_percentage}% pass mark` : "Empty = unchanged"} value={editForm.passingMarks} onChange={e => setEditForm({ ...editForm, passingMarks: e.target.value })} />
-              <p className="text-xs text-muted-foreground">Any number of marks. Results already given are checked again against it.</p>
             </div>
             <div className="grid gap-1"><Label>Open Verification Desk before exam start (minutes)</Label><Input type="number" min="0" max="600" placeholder="Empty = open from the start" value={editForm.verificationOpenMinutes} onChange={e => setEditForm({ ...editForm, verificationOpenMinutes: e.target.value })} /></div>
             <div className="grid gap-1"><Label>Close Verification Desk after exam start (minutes)</Label><Input type="number" min="0" max="600" placeholder="Empty = stays open" value={editForm.verificationCloseMinutes} onChange={e => setEditForm({ ...editForm, verificationCloseMinutes: e.target.value })} /></div>
             <div className="flex items-center gap-2"><Switch id="editSeat" checked={editForm.seatNumberRequired} onCheckedChange={(c) => setEditForm({ ...editForm, seatNumberRequired: c })} /><Label htmlFor="editSeat" className="font-normal">Seating Arrangement</Label></div>
             <div className="flex items-center gap-2"><Switch id="editLive" checked={editForm.livePhotoCapture} onCheckedChange={(c) => setEditForm({ ...editForm, livePhotoCapture: c })} /><Label htmlFor="editLive" className="font-normal">Live Photo Capture</Label></div>
+            <div className="flex items-center gap-2"><Switch id="editCalc" checked={editForm.calculatorAllowed} onCheckedChange={(c) => setEditForm({ ...editForm, calculatorAllowed: c })} /><Label htmlFor="editCalc" className="font-normal">Calculator on the exam page</Label></div>
             <RollNumberSourceField idPrefix="edit" value={editForm.rollNumberSource} reg={registered?.find((r) => r.id === editingExam?.registered_exam_id)} onChange={(v) => setEditForm({ ...editForm, rollNumberSource: v })} />
             <PasswordModeField idPrefix="edit" mode={editForm.passwordMode} own={editForm.ownPassword} onChange={(m, o) => setEditForm({ ...editForm, passwordMode: m, ownPassword: o })} />
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-primary" checked={editForm.showPhotoSignature} onChange={e => setEditForm({ ...editForm, showPhotoSignature: e.target.checked })} />Show candidate photo and signature on the exam page</label>
@@ -832,7 +880,12 @@ function SectionsEditor({
                   <Select
                     value={section.bankId}
                     onValueChange={(v) =>
-                      setSections((prev) => prev.map((s, idx) => (idx === i ? { ...s, bankId: v, questionIds: [] } : s)))
+                      setSections((prev) => prev.map((s, idx) => {
+                        if (idx !== i) return s
+                        const bank = banks?.find((b) => String(b.id) === v)
+                        // By default the whole bank is linked.
+                        return { ...s, bankId: v, questionIds: [], mode: "random", questionCount: String(bank?.question_count ?? s.questionCount) }
+                      }))
                     }
                   >
                     <SelectTrigger className="w-full"><SelectValue placeholder="Select question bank" /></SelectTrigger>
@@ -868,14 +921,19 @@ function SectionsEditor({
                     </div>
                   </div>
                   {section.mode === "random" ? (
-                    <Input
-                      type="number"
-                      min={1}
-                      max={5000}
-                      value={section.questionCount}
-                      onChange={(e) => setSections((prev) => prev.map((s, idx) => (idx === i ? { ...s, questionCount: e.target.value } : s)))}
-                      required
-                    />
+                    <>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={5000}
+                        value={section.questionCount}
+                        onChange={(e) => setSections((prev) => prev.map((s, idx) => (idx === i ? { ...s, questionCount: e.target.value } : s)))}
+                        required
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        Linked: {bankSizeOf(banks, section.bankId)} · Asked: {section.questionCount || 0}
+                      </p>
+                    </>
                   ) : (
                     <SectionQuestionPicker
                       bankId={section.bankId}
@@ -888,6 +946,11 @@ function SectionsEditor({
             ))}
     </>
   )
+}
+
+function bankSizeOf(banks: any[] | undefined, bankId: string) {
+  const bank = banks?.find((b) => String(b.id) === bankId)
+  return bank ? bank.question_count : 0
 }
 
 function SectionQuestionPicker({
@@ -915,10 +978,7 @@ function SectionQuestionPicker({
     <div className="flex flex-col gap-1.5">
       <div className="max-h-56 overflow-y-auto rounded-md border">
         {isLoading && <p className="p-3 text-sm text-muted-foreground">Loading questions...</p>}
-        {!isLoading && (bankQuestions || []).length === 0 && (
-          <p className="p-3 text-sm text-muted-foreground">This bank has no published questions.</p>
-        )}
-        {bankQuestions?.map((q) => (
+                {bankQuestions?.map((q) => (
           <label key={q.id} className="flex items-start gap-2 border-b p-2 text-sm last:border-b-0 hover:bg-muted/50">
             <Checkbox
               className="mt-0.5"
@@ -926,7 +986,7 @@ function SectionQuestionPicker({
               onCheckedChange={(c) => toggle(q.id, !!c)}
             />
             <span className="flex-1">
-              {q.question_text} <span className="text-xs text-muted-foreground">({q.marks} mark{q.marks === 1 ? "" : "s"})</span>
+              {questionPreview(q.question_text)} <span className="text-xs text-muted-foreground">({q.marks} mark{q.marks === 1 ? "" : "s"})</span>
             </span>
           </label>
         ))}

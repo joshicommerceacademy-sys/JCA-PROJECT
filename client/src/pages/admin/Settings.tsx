@@ -46,7 +46,6 @@ function DeviceRestart() {
       <CardContent className="flex flex-col gap-3">
         {!exam ? (
           <>
-            <p className="text-xs text-muted-foreground">Open an exam to see its candidates and the IP address of the device they are using.</p>
             {(exams || []).length === 0 && <p className="text-sm text-muted-foreground">No exams scheduled.</p>}
             <div className="grid gap-2 sm:grid-cols-2">
               {(exams || []).map((e) => (
@@ -114,7 +113,7 @@ function DeviceRestart() {
 }
 
 function ToggleRow({
-  id, checked, disabled, onCheckedChange, title, description,
+  id, checked, disabled, onCheckedChange, title,
 }: {
   id: string
   checked: boolean
@@ -128,7 +127,6 @@ function ToggleRow({
       <Switch id={id} checked={checked} disabled={disabled} onCheckedChange={onCheckedChange} />
       <Label htmlFor={id} className="flex flex-col items-start gap-0.5 font-normal">
         <span className="font-medium text-foreground">{title}</span>
-        <span className="text-xs text-muted-foreground">{description}</span>
       </Label>
     </div>
   )
@@ -188,10 +186,6 @@ function GmailCard() {
           </Button>
           <Button variant="outline" disabled={!data?.configured || test.isPending} onClick={() => test.mutate()}>{test.isPending ? "Sending…" : "Send test email"}</Button>
         </div>
-        <p className="text-xs text-muted-foreground">
-          If this keeps expiring after about 7 days: in Google Cloud Console open APIs &amp; Services &gt; OAuth consent screen and press
-          <strong> Publish app</strong> (move it from Testing to In production). Apps left in Testing lose their email permission every 7 days.
-        </p>
       </CardContent>
     </Card>
   )
@@ -243,7 +237,6 @@ export default function Settings() {
         <h1 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
           <SettingsIcon className="size-5" /> Settings
         </h1>
-        <p className="text-sm text-muted-foreground">System configuration and exam security options</p>
       </div>
 
       <GmailCard />
@@ -259,8 +252,6 @@ export default function Settings() {
             disabled={isLoading || updateMutation.isPending}
             onCheckedChange={(checked) => updateMutation.mutate({ ip_capture_enabled: checked })}
             title="Capture student IP address"
-            description="Records each candidate's device IP address when they select their roll number, log in, start
-              or resume an exam (and while the exam runs), and shows it on the Live Monitor and Device Restart pages."
           />
           <ToggleRow
             id="disable-copy-enabled"
@@ -268,8 +259,6 @@ export default function Settings() {
             disabled={isLoading || updateMutation.isPending}
             onCheckedChange={(checked) => updateMutation.mutate({ disable_copy_enabled: checked })}
             title="Block copy, right-click and drag-out during exams"
-            description="Silently disables copy/cut, the right-click menu, and dragging content out of the page
-              while a student is taking an exam. On by default."
           />
           <div className="flex items-start gap-2">
             <div className="mt-0.5 flex size-4 shrink-0 items-center justify-center">
@@ -277,11 +266,6 @@ export default function Settings() {
             </div>
             <div className="flex flex-1 flex-col gap-1.5">
               <Label htmlFor="max-security-warnings" className="font-medium">Tab-switch / fullscreen-exit warnings before auto-submit</Label>
-              <p className="text-xs text-muted-foreground">
-                How many times a candidate can switch tabs or exit fullscreen before their exam is
-                automatically submitted. 1 (default) means the first offense shows a warning and the next
-                one auto-submits. 0 means zero tolerance — auto-submit on the first offense.
-              </p>
               <Input
                 id="max-security-warnings"
                 type="number"
@@ -314,8 +298,6 @@ export default function Settings() {
             disabled={isLoading || updateMutation.isPending}
             onCheckedChange={(checked) => updateMutation.mutate({ registration_link_enabled: checked })}
             title="Student registration link"
-            description="Turn off to stop exam registration. The registration page then says that exam registration is not
-              going on and to contact Joshi Commerce Academy."
           />
           <ToggleRow
             id="result-link-enabled"
@@ -323,8 +305,6 @@ export default function Settings() {
             disabled={isLoading || updateMutation.isPending}
             onCheckedChange={(checked) => updateMutation.mutate({ result_link_enabled: checked })}
             title="Result link"
-            description="Turn off to hide the public Results page. It then says that results are not available and to contact
-              Joshi Commerce Academy."
           />
         </CardContent>
       </Card>
@@ -340,9 +320,6 @@ export default function Settings() {
             disabled={isLoading || updateMutation.isPending}
             onCheckedChange={(checked) => updateMutation.mutate({ student_login_enabled: checked })}
             title="Allow student login"
-            description="Turn off to immediately block every new student sign-in (exam list, roll-number list, and
-              login form all show a 'temporarily disabled' message). A student already in the middle of an
-              exam is not affected — this only blocks new logins and resumes."
           />
         </CardContent>
       </Card>
@@ -358,8 +335,6 @@ export default function Settings() {
             disabled={isLoading || updateMutation.isPending}
             onCheckedChange={(checked) => updateMutation.mutate({ registration_alert_enabled: checked })}
             title="Email admins on new student registration"
-            description="Sends every admin account an email the moment a new student registers and is awaiting
-              verification."
           />
         </CardContent>
       </Card>

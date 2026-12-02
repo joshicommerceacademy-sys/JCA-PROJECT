@@ -8,6 +8,7 @@ import { adminApi } from "@/api/adminApi"
 import { getErrorMessage } from "@/api/client"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { ProcessingIndicator, useVisiblePending } from "@/components/ui/processing-indicator"
 
 // Full-page, password-protected "Stop Exam": only the exam name and the stop password.
 // The password is generated when the exam is started and shown on the Exam Schedule page.
@@ -18,6 +19,8 @@ export default function StopExam() {
   const [password, setPassword] = React.useState("")
   const [stopping, setStopping] = React.useState(false)
   const [done, setDone] = React.useState(false)
+  const [processInfo, setProcessInfo] = React.useState<any>(null)
+  const processing = useVisiblePending(stopping)
 
   const { data: exams } = useQuery({ queryKey: ["exams"], queryFn: () => adminApi.exams.list() })
   const exam = exams?.find((e) => String(e.id) === examId)
@@ -29,7 +32,10 @@ export default function StopExam() {
     setStopping(true)
     try {
       await adminApi.exams.stop(Number(examId), password.trim())
+      const details = await adminApi.monitor.get(examId)
+      setProcessInfo(details.exam)
       queryClient.invalidateQueries({ queryKey: ["exams"] })
+      queryClient.invalidateQueries({ queryKey: ["monitor", examId] })
       setDone(true)
     } catch (error) {
       toast.error(getErrorMessage(error))
@@ -47,10 +53,20 @@ export default function StopExam() {
       {done ? (
         <div className="flex w-full max-w-sm flex-col items-center gap-4 text-center">
           <CheckCircle2 className="size-12 text-success" />
-          <p className="text-lg font-semibold">Successfully stopped the exam</p>
-          <p className="text-sm text-muted-foreground">
-            All running attempts have been submitted{hasBatches ? " for this batch" : ""}. The exam no longer appears on the student Select Exam page.
-          </p>
+          <p className="text-lg font-semibold">Stop Exam Batch Successful</p>
+          <div className="w-full rounded-lg border p-4 text-left text-sm">
+            <p className="mb-2 font-semibold">Question bank pull</p>
+            <p><span className="text-muted-foreground">Start:</span> {processInfo?.questionsPullStartedAt ? new Date(processInfo.questionsPullStartedAt).toLocaleString() : "—"}</p>
+            <p><span className="text-muted-foreground">End:</span> {processInfo?.questionsPullCompletedAt ? new Date(processInfo.questionsPullCompletedAt).toLocaleString() : "—"}</p>
+            <p><span className="text-muted-foreground">Time taken:</span> {processInfo?.questionsPullDurationMs != null ? `${(Number(processInfo.questionsPullDurationMs) / 60000).toFixed(2)} minutes` : "—"}</p>
+            <div className="my-3 border-t" />
+            <p className="mb-2 font-semibold">Result pull</p>
+            <p><span className="text-muted-foreground">Start:</span> {processInfo?.resultsPullStartedAt ? new Date(processInfo.resultsPullStartedAt).toLocaleString() : "—"}</p>
+            <p><span className="text-muted-foreground">End:</span> {processInfo?.resultsPullCompletedAt ? new Date(processInfo.resultsPullCompletedAt).toLocaleString() : "—"}</p>
+            <p><span className="text-muted-foreground">Time taken:</span> {processInfo?.resultsPullDurationMs != null ? `${(Number(processInfo.resultsPullDurationMs) / 60000).toFixed(2)} minutes` : "—"}</p>
+            <div className="my-3 border-t" />
+            <p><span className="text-muted-foreground">Questions used (all students):</span> <span className="font-semibold">{processInfo?.questionsUsedTotal ?? "—"}</span></p>
+          </div>
           <Button onClick={() => navigate("/admin/dashboard", { replace: true })}>Back to Dashboard</Button>
         </div>
       ) : (
@@ -65,8 +81,9 @@ export default function StopExam() {
           onChange={(e) => setPassword(e.target.value)}
           required
         />
+        <ProcessingIndicator active={processing} />
         <Button type="submit" variant="destructive" disabled={stopping || !password.trim()}>
-          <OctagonX className="size-4" /> {stopping ? "Stopping..." : "Stop Exam Batch"}
+          <OctagonX className="size-4" /> {stopping ? "Processing..." : "Stop Exam Batch"}
         </Button>
         <button type="button" onClick={() => navigate(-1)} className="text-center text-sm text-muted-foreground underline hover:text-foreground">
           Cancel

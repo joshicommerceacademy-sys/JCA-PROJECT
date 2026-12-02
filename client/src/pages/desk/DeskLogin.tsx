@@ -27,7 +27,7 @@ export default function DeskLogin() {
       const res = await api.post("/desk/login", { userId, password })
       const { token, exam } = res.data.data
       localStorage.setItem("jca_desk_token", token)
-      localStorage.setItem("jca_desk_exam", JSON.stringify(exam))
+      localStorage.setItem("jca_desk_exam", JSON.stringify({ ...exam, logo_url: null }))
       localStorage.removeItem("jca_desk_operator")
       localStorage.removeItem("jca_desk_slot")
       setAskOperator(true)

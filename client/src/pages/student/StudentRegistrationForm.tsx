@@ -108,7 +108,6 @@ export default function StudentRegistrationForm() {
           <Card className="shadow-md">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-2xl"><UserPlus className="size-6 text-primary" /> {exam.name}</CardTitle>
-              <CardDescription>Registration form. Your details will be reviewed by the academy.</CardDescription>
             </CardHeader>
             <CardContent>
               <form className="grid grid-cols-1 gap-4 sm:grid-cols-2" onSubmit={submit}>
@@ -149,7 +148,6 @@ export default function StudentRegistrationForm() {
                   <div className="flex flex-wrap items-end gap-4 rounded-lg border bg-muted/30 p-3 sm:col-span-2">
                     {found.photoUrl && <img src={found.photoUrl} alt="Saved photo" className="h-24 w-auto max-w-20 rounded border object-cover" />}
                     {found.signatureUrl && <img src={found.signatureUrl} alt="Saved signature" className="h-12 w-auto max-w-36 rounded border bg-white object-fill" />}
-                    <p className="text-xs text-muted-foreground">Your saved photo and signature are used unless you upload new ones below.</p>
                   </div>
                 )}
 
@@ -179,7 +177,6 @@ export default function StudentRegistrationForm() {
                     {submitting ? "Submitting..." : "Submit Registration"}
                   </Button>
                 </div>
-                <p className="text-xs text-muted-foreground sm:col-span-2">Your application stays pending until the academy verifies it. Your hall ticket is available after verification.</p>
               </form>
             </CardContent>
           </Card>

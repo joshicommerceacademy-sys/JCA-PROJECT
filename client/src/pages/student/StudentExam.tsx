@@ -7,13 +7,15 @@ import { describeDevice, getLocalIp } from "@/lib/deviceInfo"
 import { getErrorMessage } from "@/api/client"
 import { useStudentAuth } from "@/context/StudentAuthContext"
 import { useDisableCopy } from "@/hooks/useDisableCopy"
-import { initServerClock, serverNow } from "@/lib/serverClock"
+import { initServerClock, serverNow, syncServerClock } from "@/lib/serverClock"
 import { Button } from "@/components/ui/button"
 import { useBlockBack } from "@/hooks/useBlockBack"
 import { Card } from "@/components/ui/card"
 import { clearSelection } from "@/components/student/SelectionBanner"
 import { cn } from "@/lib/utils"
 import { ExamBrand } from "@/components/student/ExamBrand"
+import ExamCalculator from "@/components/student/ExamCalculator"
+import { QuestionText } from "@/components/QuestionText"
 import { savePendingSubmit, clearPendingSubmit } from "@/lib/pendingSubmit"
 
 const OPTIONS = ["A", "B", "C", "D"] as const
@@ -264,6 +266,27 @@ export default function StudentExam() {
     return () => clearInterval(interval)
   }, [attempt, submit])
 
+  // Timer sync: every 5 seconds the server's deadline and clock are fetched again, so the countdown
+  // always shows the real time left (also after a reappear or restart).
+  React.useEffect(() => {
+    if (!attempt) return
+    let stopped = false
+    const sync = async () => {
+      const sentAt = Date.now()
+      try {
+        const t = await studentApi.timer()
+        if (stopped) return
+        syncServerClock(t.now, sentAt, Date.now())
+        setAttempt((prev) =>
+          prev && Math.abs(new Date(prev.endsAt).getTime() - new Date(t.endsAt).getTime()) > 1000 ? { ...prev, endsAt: t.endsAt } : prev
+        )
+      } catch { /* offline: the local countdown keeps running */ }
+    }
+    sync()
+    const id = setInterval(sync, 5000)
+    return () => { stopped = true; clearInterval(id) }
+  }, [attempt?.attemptId])
+
   // Tells the server which device the exam is being taken on (once per attempt).
   const deviceReportedFor = React.useRef<number | null>(null)
   React.useEffect(() => {
@@ -512,7 +535,6 @@ export default function StudentExam() {
 
         {!submitPending && (
           <>
-            <p className="text-xs text-muted-foreground">Returning to the Select Exam page…</p>
             <Button onClick={() => { clearSelection(); logout(); navigate("/student/login", { replace: true }) }}>Done</Button>
           </>
         )}
@@ -547,38 +569,42 @@ export default function StudentExam() {
   return (
     <div className="flex h-svh flex-col overflow-hidden bg-muted/30 select-none no-callout">
       <ExamBrand name={attempt.exam.name} logoUrl={attempt.exam.logoUrl} />
+      {attempt.exam.calculatorAllowed && <ExamCalculator />}
       <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b bg-background px-3 py-2 sm:px-6">
-        <div className="flex min-w-0 max-w-full items-center gap-2 sm:gap-3">
-          {attempt.exam.showPhotoSignature && attempt.student.photoUrl && (
-            // Box takes the photo's own proportions, so there is no empty white space around it.
-            <img src={attempt.student.photoUrl} alt="Candidate photo" className="h-14 w-auto max-w-[64px] shrink-0 rounded border object-cover sm:h-[78px] sm:max-w-[90px]" />
+        <div className="flex min-w-0 max-w-full items-center gap-3 sm:gap-4">
+          {attempt.exam.showPhotoSignature && (
+            <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+              {attempt.student.photoUrl && (
+                <img src={attempt.student.photoUrl} alt="Candidate photo" className="h-14 w-auto max-w-[64px] rounded border object-cover sm:h-[78px] sm:max-w-[90px]" />
+              )}
+              {attempt.student.signatureUrl && (
+                <img src={attempt.student.signatureUrl} alt="Candidate signature" className="h-10 w-auto max-w-[110px] rounded border bg-white object-fill sm:h-14 sm:max-w-[180px]" />
+              )}
+            </div>
           )}
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold leading-tight">{attempt.student.fullName}</p>
             <p className="text-xs font-mono leading-tight">{attempt.student.rollNumber}</p>
           </div>
-          {attempt.exam.showPhotoSignature && attempt.student.signatureUrl && (
-            <img src={attempt.student.signatureUrl} alt="Candidate signature" className="h-10 w-auto max-w-[110px] shrink-0 rounded border bg-white object-fill sm:h-14 sm:max-w-[180px]" />
-          )}
         </div>
-        <div className="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end sm:gap-3">
+        <div className="flex w-full items-center justify-between gap-2 sm:mr-[10%] sm:w-auto sm:justify-end sm:gap-8">
         <div
           className={cn(
-            "flex items-center gap-2 rounded-xl border-2 px-3 py-1 font-mono text-base font-bold shadow-sm transition-colors sm:px-4 sm:py-1.5 sm:text-lg",
+            "flex items-center gap-1.5 rounded-xl border-2 bg-transparent px-3 py-1 font-mono text-xl font-extrabold tabular-nums transition-colors sm:px-5 sm:text-3xl",
             remaining <= 60
-              ? "animate-pulse border-destructive bg-destructive/10 text-destructive"
+              ? "animate-pulse border-destructive text-destructive"
               : remaining <= 300
-                ? "border-warning bg-warning/10 text-warning-foreground"
-                : "border-primary/40 bg-primary/5 text-primary"
+                ? "border-warning text-warning"
+                : "border-primary text-primary"
           )}
         >
-          <Clock className="size-5" /> {formatTime(remaining)}
+          <Clock className="size-5 sm:size-7" /> {formatTime(remaining)}
         </div>
-        {/* Seat number given at the Verification Desk. With Seating Arrangement off the box shows only the words. */}
-        <div className="flex min-w-24 flex-col items-center justify-center rounded-xl border-2 border-primary/40 bg-primary/5 px-3 py-1 leading-tight">
-          <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">Seat Number</span>
-          {attempt.exam.seatingEnabled && attempt.student.seatNumber && (
-            <span className="font-mono text-lg font-bold text-primary">{attempt.student.seatNumber}</span>
+        {/* Display only the seat number; never expose the seating-disabled status on the exam page. */}
+        <div className="flex min-w-0 items-center justify-center gap-2 rounded-xl border-2 border-primary bg-transparent px-2 py-1 text-primary sm:px-5">
+          <span className="whitespace-nowrap text-xs font-semibold sm:text-lg">Seat No:</span>
+          {attempt.student.seatNumber && (
+            <span className="font-mono text-lg font-extrabold tabular-nums sm:text-3xl">{attempt.student.seatNumber}</span>
           )}
         </div>
         </div>
@@ -644,7 +670,7 @@ export default function StudentExam() {
             <p className="mb-1 text-sm text-muted-foreground">
               {activeSectionData.label}
             </p>
-            <p className="mb-4 text-base font-medium">{question.question_text}</p>
+            <QuestionText text={question.question_text} className="mb-4 text-base font-medium" />
             <div className="flex flex-col gap-2">
               {OPTIONS.map((opt) => {
                 const text = question[`option_${opt.toLowerCase()}` as keyof typeof question] as string

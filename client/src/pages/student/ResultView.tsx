@@ -98,7 +98,6 @@ export default function ResultView() {
         <CardHeader>
           <Link to="/results" className="mb-2 flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /> All exams</Link>
           <CardTitle className="text-2xl">{examName || "Exam"}</CardTitle>
-          <CardDescription>Enter your roll number to see your result.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <form onSubmit={showResult} className="flex flex-col gap-3">

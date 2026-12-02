@@ -144,7 +144,6 @@ export default function Students() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Students</h1>
-          <p className="text-sm text-muted-foreground">Register and manage students</p>
         </div>
         <Button onClick={openCreate}>
           <Plus /> Register Student
@@ -355,7 +354,6 @@ export default function Students() {
                   {exams?.find((exam) => String(exam.id) === verifyExamId)?.seat_number_required && (
                     <div className="flex flex-col gap-1.5"><Label>Seat Number *</Label><Input value={verifySeatNumber} onChange={(e) => setVerifySeatNumber(e.target.value)} required /></div>
                   )}
-                  <p className="text-xs text-muted-foreground">The student will be assigned to this exam, a hall ticket will be created if one does not already exist, and the registration will be verified. No email is sent automatically.</p>
                   <Button disabled={!verifyExamId || verifyMutation.isPending || (exams?.find((exam) => String(exam.id) === verifyExamId)?.seat_number_required === true && !verifySeatNumber.trim())} onClick={() => verifyMutation.mutate()}>
                     <ShieldCheck className="size-4" /> {verifyMutation.isPending ? "Verifying..." : "Verify & Generate Hall Ticket"}
                   </Button>

@@ -45,6 +45,7 @@ export interface Exam {
   passing_percentage: string
   // Pass mark in marks (any number); empty = the passing percentage is used
   passing_marks?: string | null
+  calculator_allowed?: boolean
   status: "upcoming" | "ongoing" | "completed" | "cancelled"
   notes: string | null
   started_at: string | null
@@ -67,6 +68,8 @@ export interface Exam {
   desk_logins?: { userId: string; centreId: number | null; centreName: string | null; centreCode: string | null }[]
   desk_centre?: { id: number; name: string; code: string } | null
   registered_exam_id?: number | null
+
+  pulled_count?: number
   slots?: { id: number; exam_date: string; start_time: string; desk_state?: "not_open" | "open" | "closed"; desk_opens_at?: string | null; desk_closes_at?: string | null }[]
   verification_open_minutes?: number | null
   live_photo_capture?: boolean
@@ -92,6 +95,7 @@ export interface Student {
   registration_number?: string | null
   entered_roll_number?: string | null
   seat_number?: string | null
+  seat_lab_name?: string | null
   has_reappear?: boolean
   marked_absent?: boolean
   application_id?: string | null
@@ -354,7 +358,17 @@ export interface MonitorData {
     startedAt?: string | null
     stoppedAt?: string | null
     firstCandidateStartedAt?: string | null
+    questionsPulledAt?: string | null
+    questionsPullStartedAt?: string | null
+    questionsPullCompletedAt?: string | null
+    questionsPullDurationMs?: number
+    resultsPulledAt?: string | null
+    resultsPullStartedAt?: string | null
+    resultsPullCompletedAt?: string | null
+    resultsPullDurationMs?: number
+    inProgressCount?: number
   }
+  questionBanks?: { label: string; bank_name: string; used: number }[]
   candidates: MonitorCandidate[]
   centres?: { name: string; code: string; city: string | null; address: string | null; capacity: number }[]
 }

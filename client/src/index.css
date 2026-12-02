@@ -145,3 +145,16 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+
+/* Mobile layout safeguards: keep wide admin tables usable without forcing the whole page wider. */
+@layer base {
+  html, body, #root { min-width: 320px; width: 100%; max-width: 100%; }
+  body { overflow-x: hidden; }
+  img, video, canvas, svg { max-width: 100%; }
+  input, textarea, select { min-width: 0; }
+}
+@media (max-width: 640px) {
+  [data-slot="card-content"] { min-width: 0; }
+  table { min-width: 640px; }
+}

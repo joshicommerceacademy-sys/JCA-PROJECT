@@ -6,6 +6,7 @@ import { ArrowLeft, Check, Save, Undo2 } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
 import { getErrorMessage } from "@/api/client"
 import type { ResultEditQuestion } from "@/api/types"
+import { QuestionText } from "@/components/QuestionText"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
@@ -93,7 +94,7 @@ export default function ResultAnswersEdit() {
             <Card key={q.id} className={cn(edited && "border-primary/60")}>
               <CardContent className="flex flex-col gap-3 pt-4">
                 <div className="flex items-start justify-between gap-3">
-                  <p className="text-sm font-medium"><span className="mr-1.5 text-muted-foreground">Q{q.number}.</span>{q.question_text}</p>
+                  <div className="flex gap-1.5 text-sm font-medium"><span className="text-muted-foreground">Q{q.number}.</span><QuestionText text={q.question_text} /></div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     <Badge variant="outline">{q.marks} mark{q.marks === 1 ? "" : "s"}</Badge>
                     {edited && <Badge>Edited</Badge>}

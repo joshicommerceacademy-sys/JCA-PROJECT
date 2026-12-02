@@ -39,7 +39,6 @@ export default function StudentFindTracking() {
         <Card className="shadow-md">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-2xl"><Search className="size-6 text-primary" /> Find Tracking Number</CardTitle>
-            <CardDescription>Enter the mobile number or Gmail ID you registered with.</CardDescription>
           </CardHeader>
           <CardContent>
             <form className="flex flex-col gap-3" onSubmit={search}>

@@ -302,7 +302,7 @@ router.post(
                 attemptId: attempt.id,
                 startedAt: attempt.started_at,
                 endsAt: attempt.ends_at,
-                exam: { id: exam.id, name: exam.name, seatingEnabled: !!exam.seat_number_required, durationMinutes: exam.duration_minutes, logoUrl: exam.logo_url, showPhotoSignature: !!exam.show_photo_signature, submitButtonAfterMinutes: Number(exam.submit_button_after_minutes || 0) },
+                exam: { id: exam.id, name: exam.name, seatingEnabled: !!exam.seat_number_required, durationMinutes: exam.duration_minutes, logoUrl: exam.logo_url, showPhotoSignature: !!exam.show_photo_signature, calculatorAllowed: !!exam.calculator_allowed, submitButtonAfterMinutes: Number(exam.submit_button_after_minutes || 0) },
                 student: {
                     rollNumber: student.roll_number,
                     seatNumber: exam.seat_number_required ? seatRow?.seat_number || null : null,
@@ -356,6 +356,20 @@ router.put(
         );
 
         res.json({ status: "success" });
+    })
+);
+
+// Timer sync (every 5 seconds from the exam page): the authoritative deadline and the server clock,
+// so the on-screen countdown always matches the real deadline (also after a reappear / restart).
+router.get(
+    "/attempt/timer",
+    asyncHandler(async (req, res) => {
+        const [attempt] = await query(
+            "SELECT ends_at, status FROM exam_attempts WHERE student_id = $1 ORDER BY id DESC LIMIT 1",
+            [req.student.id]
+        );
+        if (!attempt) throw new ApiError(404, "No exam attempt found.");
+        res.json({ status: "success", data: { endsAt: attempt.ends_at, now: new Date().toISOString(), attemptStatus: attempt.status } });
     })
 );
 

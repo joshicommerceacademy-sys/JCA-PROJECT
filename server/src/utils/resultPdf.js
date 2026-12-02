@@ -1,3 +1,4 @@
+const { plainQuestionText } = require("./questionText");
 const fs = require("fs");
 const path = require("path");
 const PDFDocument = require("pdfkit");
@@ -158,7 +159,7 @@ async function buildResultPdf(result, answers = [], options = {}) {
 
             let ay = 110;
             answers.forEach((a, i) => {
-                const qText = `${i + 1}. ${a.question_text}`;
+                const qText = `${i + 1}. ${plainQuestionText(a.question_text)}`;
                 doc.fontSize(10).font("Helvetica-Bold");
                 const qHeight = doc.heightOfString(qText, { width: contentWidth });
                 const optionRows = [

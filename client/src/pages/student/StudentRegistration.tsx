@@ -29,7 +29,6 @@ export default function StudentRegistration() {
         <Card className="shadow-md">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-2xl"><UserPlus className="size-6 text-primary" /> Student Exam Registration</CardTitle>
-            <CardDescription>Click the exam you are registering for to open its registration form.</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             {exams === null && <p className="text-sm text-muted-foreground">Loading...</p>}

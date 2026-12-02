@@ -184,7 +184,6 @@ export default function Results() {
       <div className="flex flex-col gap-6">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Results</h1>
-          <p className="text-sm text-muted-foreground">Open an exam to see its results. Results are available after the exam has been stopped.</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {groups.length === 0 && <p className="text-sm text-muted-foreground">No exams yet.</p>}
@@ -299,7 +298,6 @@ export default function Results() {
           >
             <h1 className="text-2xl font-semibold tracking-tight">{selection.label}</h1>
           </Link>
-          <p className="text-sm text-muted-foreground">Results of this exam</p>
         </div>
         <Button variant="outline" onClick={() => { setSelection(null); setSelected([]) }}><ArrowLeft className="size-4" /> All exams</Button>
       </div>
@@ -421,7 +419,6 @@ export default function Results() {
               </div>
 
               <div className="flex flex-col gap-2">
-                <p className="text-xs font-semibold text-muted-foreground">Subject Breakdown</p>
                 {viewingDetailLoading && <p className="text-xs text-muted-foreground">Loading...</p>}
                 {viewingDetail?.subjects?.map((subject) => (
                   <div key={subject.label} className="flex items-center justify-between rounded-lg border p-2.5 text-sm">

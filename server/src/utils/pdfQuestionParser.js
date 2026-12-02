@@ -72,7 +72,7 @@ async function extractLines(buffer) {
 // ---- 2. text lines -> questions -----------------------------------------------------------------
 const Q_START = /^\s*(?:Q(?:uestion)?\s*\.?\s*)?(\d{1,4})\s*[.)\]:\-–]\s*(\S.*)$/i;
 const Q_START_BARE = /^\s*Q(?:uestion)?\s*\.?\s*(\d{1,4})\s+(\S.*)$/i;
-const OPTION_RE = /(?<![A-Za-z0-9])(?:\(([A-Da-d])\)|([A-D])[.):]|([a-d])\))\s*/g;
+const OPTION_RE = /(?<![A-Za-z0-9])(?:\(([A-Da-d])\)|([A-Da-d])[.):]|([A-D])\s+[-–]\s)\s*/g;
 const NUM_OPTION_RE = /(?<![A-Za-z0-9])\(([1-4])\)\s*/g;
 const ANSWER_RE = /(?:^|\s)(?:Ans(?:wer)?|Correct(?:\s*(?:Answer|Option|Ans))?|Key)\s*[:\-–=.]*\s*\(?\s*([A-Da-d1-4])\s*\)?(?=\s|$|[.,;)])/i;
 const EXPL_RE = /(?:^|\s)(?:Explanation|Solution|Sol\.?|Rationale)\s*[:\-–]\s*/i;

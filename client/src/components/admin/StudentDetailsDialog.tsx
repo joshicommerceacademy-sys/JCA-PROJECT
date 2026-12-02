@@ -39,13 +39,11 @@ export default function StudentDetailsDialog({
                 {s.photo_url
                   ? <img src={s.photo_url} alt="Photo" className="h-32 w-auto max-w-28 rounded-md border object-cover" />
                   : <div className="flex h-32 w-24 items-center justify-center rounded-md border text-xs text-muted-foreground">No photo</div>}
-                <span className="text-xs text-muted-foreground">Photo</span>
               </div>
               <div className="flex flex-col items-center gap-1">
                 {s.signature_url
                   ? <img src={s.signature_url} alt="Signature" className="h-16 w-auto max-w-48 rounded-md border bg-white object-contain" />
                   : <div className="flex h-16 w-40 items-center justify-center rounded-md border text-xs text-muted-foreground">No signature</div>}
-                <span className="text-xs text-muted-foreground">Signature</span>
               </div>
               <div className="ml-auto">
                 <Badge variant={s.status === "allowed" ? "success" : "warning"}>{s.status === "allowed" ? "Verified" : "Not verified"}</Badge>

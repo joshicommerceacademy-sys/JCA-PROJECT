@@ -242,6 +242,12 @@ export default function LiveMonitor() {
           </Select>
         </div>
         {selectedExam && windowBadge(selectedExam.windowState)}
+        {selectedExam && (
+          <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
+            <span className="text-muted-foreground">Scheduled exam time: </span>
+            <span className="font-semibold">{new Date(`${String(selectedExam.exam_date).slice(0, 10)}T${String(selectedExam.start_time).slice(0, 8)}`).toLocaleString()}</span>
+          </div>
+        )}
       </div>
 
       <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">

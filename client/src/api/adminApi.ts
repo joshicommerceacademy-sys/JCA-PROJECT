@@ -54,8 +54,13 @@ export const adminApi = {
       unwrap<Student>(api.put(`/admin/students/${id}`, formData, { headers: { "Content-Type": "multipart/form-data" } })),
     remove: (id: number) => api.delete(`/admin/students/${id}`),
     assignSlot: (id: number, examId: number) => unwrap<{ emailed: boolean }>(api.put(`/admin/students/${id}/assign-slot`, { examId })),
-    deskAllow: (id: number) =>
-      unwrap<{ rollNumber: string | null; seatNumber: string | null; labName: string | null }>(api.put(`/admin/students/${id}/desk-allow`)),
+    deskAllow: (id: number, labId?: number) =>
+      unwrap<{ rollNumber: string | null; seatNumber: string | null; labName: string | null }>(api.put(`/admin/students/${id}/desk-allow`, labId ? { labId } : {})),
+    // Labs of the exam's centres with free seats (for the lab dropdown on verification).
+    deskLabs: (examId: number) =>
+      unwrap<{ centres: { id: number; name: string; labs: { id: number; name: string; free: number }[] }[] }>(
+        api.get("/admin/students/desk-labs", { params: { examId } })
+      ),
     deskDisallow: (id: number, reason: string) => api.put(`/admin/students/${id}/desk-disallow`, { reason }),
     deskReappear: (id: number) => api.put(`/admin/students/${id}/desk-reappear`),
     // Verify All / Revoke All for one batch (slot).
@@ -145,6 +150,10 @@ export const adminApi = {
     start: (id: number) => unwrap<Exam>(api.put(`/admin/exams/${id}/start`)),
     stop: (id: number, password: string) => api.post(`/admin/exams/${id}/stop`, { password }),
     setSections: (id: number, sections: Record<string, unknown>[]) => api.post(`/admin/exams/${id}/sections`, { sections }),
+    pullProgress: (id: number) =>
+      unwrap<{ state: "idle" | "running" | "done" | "failed"; startedAt?: string; sections: { ordinal: number; status: "pending" | "running" | "done"; bankId: number; questionCount: number; pulled: number }[] }>(
+        api.get(`/admin/exams/${id}/pull-progress`)
+      ),
     uploadLogo: (id: number, file: File) => {
       const formData = new FormData()
       formData.append("logo", file)
@@ -195,6 +204,15 @@ export const adminApi = {
           logins: { userId: string; centreName: string | null; status: "logged_in" | "active" | "inactive"; lastLoginAt: string | null; lastSeenAt: string | null }[]
         }[]
       }>(api.get("/admin/monitor/desk-report")),
+    // One exam's Verification Desk page: first sign-in, status, logins/logouts and candidates.
+    deskExam: (examId: number) =>
+      unwrap<{
+        exam: { id: number; name: string; examDate: string; startTime: string }
+        status: "not_started" | "active" | "inactive"
+        firstOpenedAt: string | null
+        events: { userId: string; event: "login" | "logout"; occurredAt: string }[]
+        students: { id: number; rollNumber: string | null; fullName: string; centreName: string | null; verified: boolean; allowed: boolean; allowedAt: string | null; disallowReason: string | null }[]
+      }>(api.get("/admin/monitor/desk-exam", { params: { examId } })),
     // Verification Desk report of one exam, as a PDF (built on the fly).
     deskReportPdf: (examId: number) =>
       api.get("/admin/monitor/desk-report-pdf", { params: { examId }, responseType: "blob" }),

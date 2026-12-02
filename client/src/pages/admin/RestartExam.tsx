@@ -98,7 +98,7 @@ export default function RestartExam() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Restart Exam</h1>
-          <p className="text-sm text-muted-foreground">{data?.exam.name || "Live exam"} — candidates whose exam is running right now</p>
+          <p className="text-sm text-muted-foreground">{data?.exam.name || "Live exam"}</p>
         </div>
         <Button asChild variant="outline"><Link to={`/admin/live-monitor?examId=${examId}`}><ArrowLeft className="size-4" /> Back to Live Monitor</Link></Button>
       </div>

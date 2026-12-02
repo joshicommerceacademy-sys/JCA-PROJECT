@@ -29,3 +29,10 @@ export function initServerClock() {
 export function serverNow() {
     return Date.now() + offsetMs
 }
+
+// Re-aligns the clock from a timer-sync response (sent at t0, answered at t1).
+export function syncServerClock(serverIso: string, sentAt: number, receivedAt: number) {
+    const serverMs = new Date(serverIso).getTime()
+    if (Number.isNaN(serverMs)) return
+    offsetMs = serverMs + (receivedAt - sentAt) / 2 - receivedAt
+}

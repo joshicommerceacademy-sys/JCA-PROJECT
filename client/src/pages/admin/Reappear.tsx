@@ -102,11 +102,6 @@ export default function Reappear() {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Reappear</h1>
-        <p className="text-sm text-muted-foreground">
-          Only for a candidate whose exam was live and got stopped for any reason (power failure,
-          PC issue, etc) before they submitted — not available once an exam has been submitted.
-          The new attempt gets only the time that was left when it stopped, not a fresh full duration.
-        </p>
       </div>
 
       <div className="max-w-xs">
@@ -123,7 +118,6 @@ export default function Reappear() {
           onClick={() => { if (confirm(`Grant reappear to all ${candidateList.length} eligible candidates in this exam? Each gets only their detected remaining time.`)) batchMutation.mutate() }}>
           <RotateCcw className="size-4" /> {batchMutation.isPending ? "Granting batch..." : `Grant Reappear Batch (${candidateList.length})`}
         </Button>
-        <span className="text-xs text-muted-foreground">Batch applies to every eligible interrupted candidate in the selected exam.</span>
       </div>
 
       <Card>

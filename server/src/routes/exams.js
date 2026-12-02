@@ -56,7 +56,8 @@ router.use(requireAdmin);
 const SELECT_EXAM = `
     SELECT e.*, s.name AS standard_name, COALESCE((SELECT string_agg(DISTINCT c2.name, ' / ' ORDER BY c2.name) FROM exam_centres ec JOIN centres c2 ON c2.id = ec.centre_id WHERE ec.exam_id = e.id), c.name) AS centre_name,
            (SELECT COUNT(*) FROM exam_questions eq WHERE eq.exam_id = e.id) AS question_count_actual,
-           (SELECT COUNT(*) FROM students st WHERE st.exam_id = e.id AND st.status = 'allowed') AS candidate_count
+           (SELECT COUNT(*) FROM students st WHERE st.exam_id = e.id AND st.status = 'allowed') AS candidate_count,
+           (SELECT COUNT(*) FROM students st WHERE st.exam_id = e.id) AS pulled_count
     FROM exams e
     LEFT JOIN standards s ON s.id = e.standard_id
     LEFT JOIN centres c ON c.id = e.centre_id
@@ -81,6 +82,9 @@ function validateSections(sectionList) {
         }
     }
 }
+
+// Live progress of the question-bank pull per exam (admin popup polls it). Cleared a few minutes after the pull.
+const pullProgress = new Map();
 
 // Resolve each section's bank + its published questions up front, so a bad bank id
 // or an empty bank fails before anything is written.
@@ -306,6 +310,8 @@ router.post(
         );
         if (existing) throw new ApiError(409, "This exam is already scheduled.");
 
+        const questionsPullStartedAt = new Date();
+        const questionsPullStartedMs = Date.now();
         const resolvedSections = await resolveSections(sectionList);
 
         const totalQuestionCount = resolvedSections.reduce((sum, s) => sum + s.questionIds.length, 0);
@@ -372,7 +378,19 @@ router.post(
             // (spread evenly) and get their hall tickets; verified ones are emailed in the background.
             // A failure here must not undo the scheduled exam.
             let ticketCount = 0;
-            await query("UPDATE exams SET roll_number_source = $1, passing_marks = $3 WHERE id = ANY($2::int[])", [rollSource, createdExams.map((e) => e.id), passingMarks]);
+            const questionsPullCompletedAt = new Date();
+            const questionsPullDurationMs = Date.now() - questionsPullStartedMs;
+            await query(
+                `UPDATE exams SET roll_number_source = $1, passing_marks = $3, calculator_allowed = $4,
+                    questions_pulled_at = $5, questions_pull_started_at = $6, questions_pull_completed_at = $5,
+                    questions_pull_duration_ms = $7 WHERE id = ANY($2::int[])`,
+                [rollSource, createdExams.map((e) => e.id), passingMarks, req.body.calculatorAllowed === true,
+                 questionsPullCompletedAt, questionsPullStartedAt, questionsPullDurationMs]
+            );
+            for (const created of createdExams) {
+                await logExamEvent({ examId: created.id, type: "question_bank_pulled",
+                    detail: `Question bank pulled: started ${questionsPullStartedAt.toISOString()}, completed ${questionsPullCompletedAt.toISOString()}, duration ${(questionsPullDurationMs / 60000).toFixed(2)} minutes` });
+            }
             if (regId) {
                 try {
                     ticketCount = (await autoAssignSlots(regId, { newSlotIds: createdExams.map((e) => e.id) })).assigned;
@@ -401,6 +419,15 @@ router.post(
     })
 );
 
+// Live question-bank pull progress for the admin popup.
+router.get(
+    "/:id/pull-progress",
+    asyncHandler(async (req, res) => {
+        const data = pullProgress.get(Number(req.params.id)) || { state: "idle", sections: [] };
+        res.json({ status: "success", data });
+    })
+);
+
 // Links question banks to an already-scheduled exam (the "add question bank later" path).
 // Replaces any existing sections — refused once a candidate has started an attempt, because
 // the question set is frozen from that moment.
@@ -416,7 +443,35 @@ router.post(
         const [attempt] = await query("SELECT id FROM exam_attempts WHERE exam_id = $1 LIMIT 1", [exam.id]);
         if (attempt) throw new ApiError(409, "Candidates have already started this exam, so its questions can't be changed.");
 
-        const resolvedSections = await resolveSections(sectionList);
+        const questionsPullStartedAt = new Date();
+        const questionsPullStartedMs = Date.now();
+        const progress = {
+            state: "running",
+            startedAt: questionsPullStartedAt,
+            sections: sectionList.map((sec, i) => ({
+                ordinal: i + 1,
+                status: i === 0 ? "running" : "pending",
+                bankId: Number(sec.bankId),
+                questionCount: Array.isArray(sec.questionIds) && sec.questionIds.length ? sec.questionIds.length : Number(sec.questionCount) || 0,
+                pulled: 0,
+            })),
+        };
+        pullProgress.set(exam.id, progress);
+        let resolvedSections;
+        try {
+            resolvedSections = [];
+            for (let i = 0; i < sectionList.length; i++) {
+                progress.sections[i].status = "running";
+                const [one] = await resolveSections([sectionList[i]]);
+                resolvedSections.push(one);
+                progress.sections[i].pulled = one.questionIds.length;
+                progress.sections[i].status = "done";
+                if (i + 1 < sectionList.length) progress.sections[i + 1].status = "running";
+            }
+        } catch (error) {
+            progress.state = "failed";
+            throw error;
+        }
         const total = resolvedSections.reduce((sum, s) => sum + s.questionIds.length, 0);
 
         const client = await pool.connect();
@@ -425,8 +480,18 @@ router.post(
             await client.query("DELETE FROM exam_questions WHERE exam_id = $1", [exam.id]);
             await client.query("DELETE FROM exam_sections WHERE exam_id = $1", [exam.id]);
             const shortfall = await insertSections(client, exam.id, resolvedSections, sectionList);
-            await client.query("UPDATE exams SET question_count = $1, updated_at = now() WHERE id = $2", [total, exam.id]);
+            const questionsPullCompletedAt = new Date();
+            const questionsPullDurationMs = Date.now() - questionsPullStartedMs;
+            await client.query(
+                `UPDATE exams SET question_count = $1, questions_pulled_at = $2, questions_pull_started_at = $3,
+                    questions_pull_completed_at = $2, questions_pull_duration_ms = $4, updated_at = now() WHERE id = $5`,
+                [total, questionsPullCompletedAt, questionsPullStartedAt, questionsPullDurationMs, exam.id]
+            );
             await client.query("COMMIT");
+            progress.state = "done";
+            setTimeout(() => pullProgress.delete(exam.id), 5 * 60 * 1000).unref();
+            await logExamEvent({ examId: exam.id, type: "question_bank_pulled",
+                detail: `Question bank pulled: started ${questionsPullStartedAt.toISOString()}, completed ${questionsPullCompletedAt.toISOString()}, duration ${(questionsPullDurationMs / 60000).toFixed(2)} minutes` });
             res.json({
                 status: "success",
                 message: shortfall ? "Some sections had fewer published questions than requested." : undefined,
@@ -451,7 +516,7 @@ router.post("/:id/logo", (req, res) => {
         if (!req.file) return res.status(400).json({ status: "error", message: "No logo file uploaded." });
 
         try {
-            const logoUrl = `/uploads/logos/${req.file.filename}`;
+            const logoUrl = `data:${req.file.mimetype};base64,${req.file.buffer.toString("base64")}`;
             const [exam] = await query(
                 "UPDATE exams SET logo_url = $1, updated_at = now() WHERE id = $2 RETURNING *",
                 [logoUrl, req.params.id]
@@ -516,11 +581,23 @@ router.post(
             throw new ApiError(401, "Incorrect stop exam password.");
         }
 
+        const resultsPullStartedAt = new Date();
+        const resultsPullStartedMs = Date.now();
+        await query("UPDATE exams SET results_pull_started_at = $1 WHERE id = $2", [resultsPullStartedAt, exam.id]);
+        await logExamEvent({ examId: exam.id, type: "result_pull_started", detail: `Result pull started at ${resultsPullStartedAt.toISOString()}` });
         const running = await query("SELECT * FROM exam_attempts WHERE exam_id = $1 AND status = 'in_progress'", [exam.id]);
         for (const attempt of running) {
             await submitAttempt(attempt, exam, "admin_stop");
         }
-        await query("UPDATE exams SET status = 'completed', stopped_at = now(), updated_at = now() WHERE id = $1", [exam.id]);
+        const resultsPullCompletedAt = new Date();
+        const resultsPullDurationMs = Date.now() - resultsPullStartedMs;
+        await query(
+            `UPDATE exams SET status = 'completed', stopped_at = $1, results_pulled_at = $1,
+                results_pull_completed_at = $1, results_pull_duration_ms = $2, updated_at = now() WHERE id = $3`,
+            [resultsPullCompletedAt, resultsPullDurationMs, exam.id]
+        );
+        await logExamEvent({ examId: exam.id, type: "result_pulled",
+            detail: `Result pull completed: started ${resultsPullStartedAt.toISOString()}, completed ${resultsPullCompletedAt.toISOString()}, duration ${(resultsPullDurationMs / 60000).toFixed(2)} minutes; ${running.length} running attempt(s) submitted` });
         await logExamEvent({ examId: exam.id, type: "exam_stopped", detail: `Exam batch stopped by admin (${running.length} running attempt(s) submitted)` });
         notify({ type: "exam", title: "Exam stopped", message: `${exam.name} (${running.length} running attempt(s) submitted)`, examId: exam.id });
         res.json({ status: "success", data: { stoppedAttempts: running.length } });
@@ -542,6 +619,9 @@ router.put(
                  WHERE exam_id = $2 AND status = 'submitted' AND marks_obtained IS NOT NULL`,
                 [marks, req.params.id]
             );
+        }
+        if (typeof req.body.calculatorAllowed === "boolean") {
+            await query("UPDATE exams SET calculator_allowed = $1 WHERE id = $2", [req.body.calculatorAllowed, req.params.id]);
         }
         if (req.body.rollNumberSource !== undefined) {
             const [cur] = await query("SELECT registered_exam_id FROM exams WHERE id = $1", [req.params.id]);

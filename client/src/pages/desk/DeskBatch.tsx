@@ -29,6 +29,7 @@ export default function DeskBatch() {
   }
 
   function logout() {
+    api.post("/desk/login/logout").catch(() => {})
     ;["jca_desk_token", "jca_desk_exam", "jca_desk_operator", "jca_desk_slot"].forEach((k) => localStorage.removeItem(k))
     navigate("/desk/login", { replace: true })
   }
@@ -45,7 +46,6 @@ export default function DeskBatch() {
         <Button variant="outline" size="sm" onClick={logout}><LogOut className="size-4" /> Log out</Button>
       </div>
 
-      <p className="text-sm text-muted-foreground">Choose the batch whose registration is starting.</p>
 
       <div className="grid gap-3 sm:grid-cols-2">
         {isLoading && <p className="text-sm text-muted-foreground">Loading batches…</p>}

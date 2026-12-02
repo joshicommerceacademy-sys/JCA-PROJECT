@@ -1,6 +1,6 @@
 {
   "name": "jca-exam-portal-server",
-  "version": "1.0.0",
+  "version": "1.1.21",
   "description": "Joshi's Commerce Academy - Online Exam Portal API",
   "main": "src/index.js",
   "type": "commonjs",

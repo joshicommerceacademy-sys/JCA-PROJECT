@@ -680,3 +680,32 @@ CREATE SEQUENCE IF NOT EXISTS registration_number_seq START WITH 10001;
 -- exams without it keep using passing_percentage.
 -- ----------------------------------------------------------------
 ALTER TABLE exams ADD COLUMN IF NOT EXISTS passing_marks NUMERIC(10,2);
+
+-- Calculator on the exam page: switched on per exam in Exam Schedule.
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS calculator_allowed BOOLEAN NOT NULL DEFAULT false;
+
+-- Live Exam page: when the questions were pulled from the question bank, and when the results were pulled
+-- (all attempts submitted and scored) after the batch was stopped.
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS questions_pulled_at TIMESTAMPTZ;
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS results_pulled_at TIMESTAMPTZ;
+UPDATE exams SET questions_pulled_at = created_at WHERE questions_pulled_at IS NULL;
+UPDATE exams SET results_pulled_at = stopped_at WHERE results_pulled_at IS NULL AND stopped_at IS NOT NULL;
+
+
+-- Pull-process audit timestamps and measured durations (milliseconds).
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS questions_pull_started_at TIMESTAMPTZ;
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS questions_pull_completed_at TIMESTAMPTZ;
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS questions_pull_duration_ms BIGINT;
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS results_pull_started_at TIMESTAMPTZ;
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS results_pull_completed_at TIMESTAMPTZ;
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS results_pull_duration_ms BIGINT;
+
+-- Verification Desk sign-ins and sign-outs, one row per event (shown on Reports > Verification Desk).
+CREATE TABLE IF NOT EXISTS desk_login_events (
+    id SERIAL PRIMARY KEY,
+    exam_id INTEGER NOT NULL REFERENCES exams(id) ON DELETE CASCADE,
+    user_id VARCHAR(80) NOT NULL,
+    event VARCHAR(10) NOT NULL CHECK (event IN ('login', 'logout')),
+    occurred_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS desk_login_events_exam_idx ON desk_login_events (exam_id, occurred_at);

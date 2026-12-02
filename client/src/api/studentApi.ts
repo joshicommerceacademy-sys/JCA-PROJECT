@@ -35,7 +35,7 @@ export interface AttemptStart {
   attemptId: number
   startedAt: string
   endsAt: string
-  exam: { id: number; name: string; durationMinutes: number; logoUrl: string | null; showPhotoSignature?: boolean; seatingEnabled?: boolean; submitButtonAfterMinutes: number }
+  exam: { id: number; name: string; durationMinutes: number; logoUrl: string | null; showPhotoSignature?: boolean; seatingEnabled?: boolean; calculatorAllowed?: boolean; submitButtonAfterMinutes: number }
   student: { rollNumber: string; fullName: string; photoUrl: string | null; signatureUrl?: string | null; seatNumber?: string | null; centreName?: string | null; centreCode?: string | null }
   sections: AttemptSection[]
   answers: Record<number, "A" | "B" | "C" | "D">
@@ -89,6 +89,7 @@ export interface LoginExam {
 }
 
 export const studentApi = {
+  timer: () => unwrap<{ endsAt: string; now: string; attemptStatus: string }>(api.get("/student/attempt/timer")),
   loginExams: () => unwrap<LoginExam[]>(api.get("/student/login/exams")),
   loginCandidates: (examId?: string) =>
     unwrap<LoginCandidate[]>(api.get("/student/login/candidates", { params: examId ? { examId } : undefined })),

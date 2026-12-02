@@ -13,6 +13,7 @@ import StudentResult from "@/pages/student/StudentResult"
 import { AdminLayout } from "@/components/layout/AdminLayout"
 import { ProtectedAdminRoute, ProtectedStudentRoute } from "@/components/layout/ProtectedRoute"
 import { AppVersion } from "@/components/common/AppVersion"
+import VerificationDeskExam from "@/pages/admin/VerificationDeskExam"
 
 // Admin, desk and public pages load on demand, so the first page opens quickly.
 const AdminLogin = React.lazy(() => import("@/pages/admin/AdminLogin"))
@@ -76,6 +77,7 @@ function App() {
           <Route path="/admin/dashboard" element={<Dashboard />} />
           <Route path="/admin/live-exam/:examId" element={<LiveExam />} />
           <Route path="/admin/students" element={<Students />} />
+          <Route path="/admin/reports/verification-desk/:examId" element={<VerificationDeskExam />} />
                     <Route path="/admin/centres" element={<Centres />} />
           <Route path="/admin/standards" element={<Standards />} />
           <Route path="/admin/exams" element={<ExamsHub />} />

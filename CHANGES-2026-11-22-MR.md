@@ -88,3 +88,11 @@
 - Track Your Application: "Find tracking number" -> mobile number kiwa Gmail takla ki nav + tracking number (fakt te dogh).
 - Exam select kelyavar Select Roll Number page full screen madhe.
 - Render deploy: build madhe client chi dev tools (vite) install hotat, build type errors var thambat nahi, Node 22.12, render.yaml root la.
+
+## (version 1.1.11 - badalla nahi)
+- Question madhe table: Question Bank > question form > "Insert table" (rows/columns/heading). Exam page var khara table distoy.
+- Exam page var Calculator (Exam Schedule madhe "Calculator" switch, create ani edit).
+- Dashboard: batch cha vel = exam khara start kelyacha vel (seconds sahit), scheduled vel nahi.
+- Live Exam page: "Batch started"; batch stop zalyavar "Result process" (total candidates, started/stopped, time taken,
+  result pulled at, Successful) ani khali "Question bank" (pulled at, questions used - section/bank nusar).
+  npm run migrate lagel (calculator_allowed, questions_pulled_at, results_pulled_at).

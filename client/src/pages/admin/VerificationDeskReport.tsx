@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query"
+import { useNavigate } from "react-router-dom"
 import { toast } from "sonner"
 import { FileDown, MonitorCheck } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
@@ -10,16 +11,18 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 
 type DeskStatus = "logged_in" | "active" | "inactive"
 
-function StatusBadge({ status }: { status: DeskStatus }) {
-  if (status === "active") return <Badge variant="success">Active</Badge>
-  if (status === "logged_in") return <Badge variant="warning">Logged in</Badge>
-  return <Badge variant="outline">Inactive</Badge>
+// Not started until the desk has been signed in; Active / Inactive only after that.
+function StatusBadge({ status, started }: { status: DeskStatus; started: boolean }) {
+  if (!started) return <Badge variant="outline">Not started</Badge>
+  if (status === "inactive") return <Badge variant="outline">Inactive</Badge>
+  return <Badge variant="success">Active</Badge>
 }
 
 // Per exam: is the Verification Desk signed in? Logged in = signed in but nobody verified yet,
 // Active = signed in and verifying, Inactive = not signed in / not seen for 30 minutes.
 // Click an exam name to download that exam's Verification Desk report (PDF).
 export default function VerificationDeskReport() {
+  const navigate = useNavigate()
   const { data, isLoading } = useQuery({
     queryKey: ["desk-report"],
     queryFn: () => adminApi.monitor.deskReport(),
@@ -72,16 +75,21 @@ export default function VerificationDeskReport() {
                 {exams.map((e) => (
                   <TableRow key={e.examId}>
                     <TableCell>
-                      <button type="button" onClick={() => download(e.examId)} className="flex items-center gap-1.5 text-left font-medium text-primary hover:underline" title="Download Verification Desk report">
-                        <FileDown className="size-4 shrink-0" /> {e.name}
-                      </button>
+                      <div className="flex items-center gap-2">
+                        <button type="button" onClick={() => navigate(`/admin/reports/verification-desk/${e.examId}`)} className="text-left font-medium text-primary hover:underline">
+                          {e.name}
+                        </button>
+                        <button type="button" onClick={() => download(e.examId)} className="text-muted-foreground hover:text-foreground" title="Download PDF">
+                          <FileDown className="size-4" />
+                        </button>
+                      </div>
                     </TableCell>
                     <TableCell className="text-sm">{formatDate(e.examDate)} · <span className="font-mono">{String(e.startTime).slice(0, 5)}</span></TableCell>
                     <TableCell className="text-xs">
                       {e.logins.map((l) => <div key={l.userId} className="font-mono">{l.userId}{l.centreName ? ` (${l.centreName})` : ""}</div>)}
                     </TableCell>
                     <TableCell>
-                      {e.logins.map((l) => <div key={l.userId} className="mb-1 last:mb-0"><StatusBadge status={l.status} /></div>)}
+                      {e.logins.map((l) => <div key={l.userId} className="mb-1 last:mb-0"><StatusBadge status={l.status} started={!!l.lastLoginAt} /></div>)}
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {e.logins.map((l) => <div key={l.userId}>{l.lastSeenAt ? formatDateTime(l.lastSeenAt) : "Never signed in"}</div>)}

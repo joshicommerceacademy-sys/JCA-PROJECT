@@ -168,8 +168,9 @@ router.post(
             result = await parsePdfQuestions(req.file.buffer);
         } catch (error) {
             if (error.status) throw new ApiError(error.status, error.message);
-            console.error("[PDF IMPORT]", error.message);
-            throw new ApiError(422, "This PDF could not be read. It may be damaged or password-protected.");
+            console.error("[PDF IMPORT]", error.name, error.message);
+            if (error.name === "PasswordException") throw new ApiError(422, "This PDF is password-protected. Upload a copy without the password.");
+            throw new ApiError(422, `This PDF could not be read (${error.name || "error"}: ${error.message}). Try re-saving it as a new PDF, or send it to the developer.`);
         }
         res.json({ status: "success", data: result });
     })

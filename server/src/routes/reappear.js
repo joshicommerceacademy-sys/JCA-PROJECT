@@ -44,7 +44,7 @@ router.get(
         if (!exam) throw new ApiError(404, "Exam not found.");
 
         const rows = await query(
-            `SELECT st.id, st.roll_number, st.full_name, ea.id AS attempt_id, ea.started_at, ea.ends_at,
+            `SELECT st.id, st.roll_number, st.full_name, ea.id AS attempt_id, ea.started_at, ea.ends_at, ea.last_seen_at,
                     (SELECT COUNT(*) FROM exam_attempt_answers a WHERE a.attempt_id = ea.id) AS answered_count,
                     (SELECT MAX(a.answered_at) FROM exam_attempt_answers a WHERE a.attempt_id = ea.id) AS last_activity_at,
                     pr.id AS pending_id, pr.remaining_minutes AS pending_minutes, pr.reason AS pending_reason,
@@ -59,9 +59,15 @@ router.get(
         );
 
         const candidates = rows.map((r) => {
-            const stopReference = r.last_activity_at || r.started_at;
-            const elapsedMinutes = (new Date(stopReference).getTime() - new Date(r.started_at).getTime()) / 60000;
-            const detectedRemainingMinutes = Math.max(1, Math.round(exam.duration_minutes - elapsedMinutes));
+            const stopAt = Math.min(
+                Math.max(
+                    r.last_seen_at ? new Date(r.last_seen_at).getTime() : 0,
+                    r.last_activity_at ? new Date(r.last_activity_at).getTime() : 0,
+                    new Date(r.started_at).getTime()
+                ),
+                new Date(r.ends_at).getTime()
+            );
+            const detectedRemainingMinutes = Math.max(1, Math.min(exam.duration_minutes, Math.ceil((new Date(r.ends_at).getTime() - stopAt) / 60000)));
             const windowExpired = new Date() >= new Date(r.ends_at);
             // Stopped with Restart Exam, waiting for the admin's Reappear: the clock is paused.
             if (r.force_stopped_at && !r.pending_id) {

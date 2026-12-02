@@ -9,6 +9,8 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import TableBuilderDialog from "@/components/admin/TableBuilderDialog"
+import { QuestionText, hasTable, questionPreview } from "@/components/QuestionText"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -24,7 +26,6 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
 
-const SUBJECTS = ["Accounts", "Economics", "Business Studies", "Mathematics", "English", "General Knowledge", "Science", "Computer"]
 
 const emptyBankForm = { id: 0, name: "", standardId: "", subject: "", description: "", status: "draft" as "draft" | "published" }
 const emptyQuestionForm = {
@@ -54,6 +55,7 @@ export default function Questions() {
   const [questionForm, setQuestionForm] = React.useState(emptyQuestionForm)
   const [activeBankFilter, setActiveBankFilter] = React.useState<string>("all")
   const [tab, setTab] = React.useState("banks")
+  const [tableOpen, setTableOpen] = React.useState(false)
   const [selectedIds, setSelectedIds] = React.useState<number[]>([])
   const [importOpen, setImportOpen] = React.useState(false)
   const [importBankId, setImportBankId] = React.useState<number | null>(null)
@@ -205,7 +207,6 @@ export default function Questions() {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Question Bank</h1>
-        <p className="text-sm text-muted-foreground">Organize questions into banks and publish them for exams</p>
       </div>
 
       <Tabs value={tab} onValueChange={setTab}>
@@ -348,7 +349,7 @@ export default function Questions() {
                           }
                         />
                       </TableCell>
-                      <TableCell className="max-w-96 truncate">{q.question_text}</TableCell>
+                      <TableCell className="max-w-96 truncate">{questionPreview(q.question_text)}</TableCell>
                       <TableCell>{q.bank_name}</TableCell>
                       <TableCell>{q.marks}</TableCell>
                       <TableCell className="capitalize">{q.difficulty}</TableCell>
@@ -387,12 +388,7 @@ export default function Questions() {
             </div>
             <div className="flex flex-col gap-1.5">
               <Label>Subject</Label>
-              <Select value={bankForm.subject} onValueChange={(v) => setBankForm({ ...bankForm, subject: v })}>
-                <SelectTrigger className="w-full"><SelectValue placeholder="Select subject" /></SelectTrigger>
-                <SelectContent>
-                  {SUBJECTS.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}
-                </SelectContent>
-              </Select>
+              <Input value={bankForm.subject} onChange={(e) => setBankForm({ ...bankForm, subject: e.target.value })} placeholder="Type subject name (e.g. Accountancy)" required />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label>Description</Label>
@@ -429,8 +425,17 @@ export default function Questions() {
               </Select>
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label>Question Text</Label>
-              <Textarea value={questionForm.questionText} onChange={(e) => setQuestionForm({ ...questionForm, questionText: e.target.value })} required />
+              <div className="flex items-center justify-between gap-2">
+                <Label>Question Text</Label>
+                <Button type="button" size="sm" variant="outline" onClick={() => setTableOpen(true)}>Insert table</Button>
+              </div>
+              <Textarea rows={5} value={questionForm.questionText} onChange={(e) => setQuestionForm({ ...questionForm, questionText: e.target.value })} required />
+              {hasTable(questionForm.questionText) && (
+                <div className="rounded-md border bg-muted/30 p-3">
+                  <QuestionText text={questionForm.questionText} className="text-sm" />
+                </div>
+              )}
+              <TableBuilderDialog open={tableOpen} onOpenChange={setTableOpen} onInsert={(md) => setQuestionForm({ ...questionForm, questionText: (questionForm.questionText.trimEnd() + "\n" + md + "\n").trimStart() })} />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="flex flex-col gap-1.5">

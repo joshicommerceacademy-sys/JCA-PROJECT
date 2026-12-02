@@ -41,9 +41,18 @@ async function grantReappear(studentId, examId, reason) {
         "SELECT MAX(answered_at) AS last_activity_at FROM exam_attempt_answers WHERE attempt_id = $1",
         [attempt.id]
     );
-    const stopReference = lastActivityAt || attempt.started_at;
-    const elapsedMinutes = (new Date(stopReference).getTime() - new Date(attempt.started_at).getTime()) / 60000;
-    let minutes = Math.max(1, Math.round(exam.duration_minutes - elapsedMinutes));
+    // The moment the candidate was last seen (5-second heartbeat) or last saved an answer - whichever is later.
+    // Time left = the attempt's real deadline minus that moment, so a candidate who started 15 minutes ago
+    // gets back what was actually left, not the full duration.
+    const stopAt = Math.min(
+        Math.max(
+            attempt.last_seen_at ? new Date(attempt.last_seen_at).getTime() : 0,
+            lastActivityAt ? new Date(lastActivityAt).getTime() : 0,
+            new Date(attempt.started_at).getTime()
+        ),
+        new Date(attempt.ends_at).getTime()
+    );
+    let minutes = Math.max(1, Math.min(exam.duration_minutes, Math.ceil((new Date(attempt.ends_at).getTime() - stopAt) / 60000)));
     // Stopped on the spot with Restart Exam: the candidate continues with exactly the time that was
     // left at that moment (the clock was paused).
     if (attempt.force_stopped_at) {

@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useParams, Link } from "react-router-dom"
-import { UserRound, CheckCircle2, Timer, Monitor, ArrowLeft, OctagonX } from "lucide-react"
+import { UserRound, CheckCircle2, Timer, Monitor, ArrowLeft, OctagonX, BookOpen, ListChecks } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
-import { formatDate, formatDateTimeWithSeconds } from "@/lib/formatDate"
+import { formatDateTimeWithSeconds } from "@/lib/formatDate"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -26,14 +26,14 @@ export default function LiveExam() {
   const notLoggedIn = candidates.filter(c => !c.attempt_status).length
   return <div className="flex flex-col gap-6">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h1 className="text-2xl font-semibold tracking-tight">Live Exam</h1><p className="text-sm text-muted-foreground">Complete exam data and real-time candidate status</p></div>
+      <div><h1 className="text-2xl font-semibold tracking-tight">Live Exam</h1></div>
       <Button asChild variant="outline"><Link to="/admin/dashboard"><ArrowLeft className="size-4" /> Back to Dashboard</Link></Button>
     </div>
         <Card><CardHeader><CardTitle className="flex flex-wrap items-center justify-between gap-2"><span>{monitor?.exam.name || "Live Exam Details"}</span><span className="flex flex-wrap items-center gap-2"><Button size="sm" onClick={() => navigate(`/admin/live-monitor?examId=${examId}`)}><Monitor className="size-4" /> Open Full Live Monitor</Button><Button size="sm" variant="destructive" onClick={() => navigate(`/admin/live-exam/${examId}/stop`)}><OctagonX className="size-4" /> Stop Exam Batch</Button></span></CardTitle></CardHeader><CardContent className="flex flex-col gap-4">
       {monitorLoading ? <Skeleton className="h-20 w-full" /> : <>
         <div className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/20 p-4 text-sm md:grid-cols-4">
           <div><p className="text-muted-foreground">Exam</p><p className="font-medium">{monitor?.exam.name}</p></div>
-          <div><p className="text-muted-foreground">Date & Time</p><p className="font-medium">{monitor && formatDate(monitor.exam.examDate)} · {monitor?.exam.startedAt ? new Date(monitor.exam.startedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: "Asia/Kolkata" }) : monitor?.exam.startTime}</p></div>
+          <div><p className="text-muted-foreground">Batch started</p><p className="font-medium">{monitor?.exam.startedAt ? formatDateTimeWithSeconds(monitor.exam.startedAt) : "Not started yet"}</p></div>
           <div><p className="text-muted-foreground">Venue</p><p className="font-medium">{(monitor?.centres || []).map((c) => c.name).join(" / ") || "—"}</p></div>
           <div><p className="text-muted-foreground">First candidate started</p><p className="font-medium">{monitor?.exam.firstCandidateStartedAt ? formatDateTimeWithSeconds(monitor.exam.firstCandidateStartedAt) : "Not started yet"}</p></div>
           <div><p className="text-muted-foreground">Duration</p><p className="font-medium">{monitor?.exam.durationMinutes} min</p></div>
@@ -59,5 +59,60 @@ export default function LiveExam() {
         </tbody></table></div>
       </>}
     </CardContent></Card>
+
+    {monitor?.exam.stoppedAt && (
+      <Card>
+        <CardHeader><CardTitle className="flex items-center gap-2 text-base"><ListChecks className="size-5 text-primary" /> Result process</CardTitle></CardHeader>
+        <CardContent className="grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
+          <div><p className="text-muted-foreground">Total candidates</p><p className="text-lg font-semibold">{candidates.length}</p></div>
+          <div><p className="text-muted-foreground">Batch started</p><p className="font-medium">{monitor.exam.startedAt ? formatDateTimeWithSeconds(monitor.exam.startedAt) : "—"}</p></div>
+          <div><p className="text-muted-foreground">Batch stopped</p><p className="font-medium">{formatDateTimeWithSeconds(monitor.exam.stoppedAt)}</p></div>
+          <div><p className="text-muted-foreground">Result pull started</p><p className="font-medium">{monitor.exam.resultsPullStartedAt ? formatDateTimeWithSeconds(monitor.exam.resultsPullStartedAt) : "—"}</p></div>
+          <div><p className="text-muted-foreground">Result pull completed</p><p className="font-medium">{monitor.exam.resultsPullCompletedAt ? formatDateTimeWithSeconds(monitor.exam.resultsPullCompletedAt) : "—"}</p></div>
+          <div><p className="text-muted-foreground">Result pull duration</p><p className="font-medium">{monitor.exam.resultsPullDurationMs != null ? `${(monitor.exam.resultsPullDurationMs / 60000).toFixed(2)} minutes` : "—"}</p></div>
+          <div>
+            <p className="text-muted-foreground">Status</p>
+            {(monitor.exam.inProgressCount || 0) === 0
+              ? <p className="flex items-center gap-1.5 font-semibold text-green-600"><CheckCircle2 className="size-4" /> Successful</p>
+              : <p className="font-semibold text-amber-600">Pending ({monitor.exam.inProgressCount} still running)</p>}
+          </div>
+        </CardContent>
+      </Card>
+    )}
+
+    {monitor && (
+      <Card>
+        <CardHeader><CardTitle className="flex items-center gap-2 text-base"><BookOpen className="size-5 text-primary" /> Question bank</CardTitle></CardHeader>
+        <CardContent className="flex flex-col gap-3 text-sm">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+            <div><p className="text-muted-foreground">Question bank pull started</p><p className="font-medium">{monitor.exam.questionsPullStartedAt ? formatDateTimeWithSeconds(monitor.exam.questionsPullStartedAt) : "—"}</p></div>
+            <div><p className="text-muted-foreground">Question bank pull completed</p><p className="font-medium">{monitor.exam.questionsPullCompletedAt ? formatDateTimeWithSeconds(monitor.exam.questionsPullCompletedAt) : "—"}</p></div>
+            <div><p className="text-muted-foreground">Time taken</p><p className="font-medium">{monitor.exam.questionsPullDurationMs != null ? `${(monitor.exam.questionsPullDurationMs / 60000).toFixed(2)} minutes` : "—"}</p></div>
+            <div><p className="text-muted-foreground">Questions used</p><p className="text-lg font-semibold">{monitor.exam.questionsUsedTotal ?? monitor.exam.questionCount}</p></div>
+          </div>
+          {(monitor.questionBanks || []).length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead><tr className="border-b text-left text-muted-foreground"><th className="p-2">Section</th><th className="p-2">Question bank</th><th className="p-2 text-right">Questions used</th></tr></thead>
+                <tbody>
+                  {(monitor.questionBanks || []).map((b, i) => (
+                    <tr key={i} className="border-b"><td className="p-2">{b.label}</td><td className="p-2">{b.bank_name}</td><td className="p-2 text-right font-mono">{b.used}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    )}
   </div>
+}
+
+// "1 h 05 min 12 s" between two timestamps
+function durationText(from: string, to: string): string {
+  const seconds = Math.max(0, Math.round((new Date(to).getTime() - new Date(from).getTime()) / 1000))
+  const h = Math.floor(seconds / 3600)
+  const m = Math.floor((seconds % 3600) / 60)
+  const s = seconds % 60
+  return `${h ? `${h} h ` : ""}${m} min ${s} s`
 }

@@ -32,6 +32,7 @@ export default function DeskVerification() {
   if (!operator) return <Navigate to="/desk/login" replace />
 
   function logout() {
+    api.post("/desk/login/logout").catch(() => {})
     ;["jca_desk_token", "jca_desk_exam", "jca_desk_operator", "jca_desk_slot"].forEach((k) => localStorage.removeItem(k))
     navigate("/desk/login", { replace: true })
   }

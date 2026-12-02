@@ -75,11 +75,6 @@ export default function Attendance() {
     <div className="flex flex-col gap-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Attendance</h1>
-        <p className="text-sm text-muted-foreground">
-          Candidates appear here once they are granted access at the Verification Desk. A roll number is
-          recorded the moment a candidate selects and submits it on the login page; login time is recorded
-          when they submit their password.
-        </p>
       </div>
 
       <div className="flex flex-wrap items-end gap-3">

@@ -1,4 +1,5 @@
 import * as React from "react"
+import { questionPreview } from "@/components/QuestionText"
 import { useQuery } from "@tanstack/react-query"
 import { BarChart3, Users, Trophy, TrendingDown, TrendingUp, Target } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
@@ -119,7 +120,7 @@ export default function Analytics() {
               )}
               {questionDifficulty.map((q) => (
                 <TableRow key={q.id}>
-                  <TableCell className="max-w-md truncate text-sm" title={q.questionText}>{q.questionText}</TableCell>
+                  <TableCell className="max-w-md truncate text-sm" title={questionPreview(q.questionText)}>{questionPreview(q.questionText)}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">{q.subject || "—"}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">{q.attemptedCount}</TableCell>
                   <TableCell className="w-32">
@@ -176,7 +177,6 @@ export default function Analytics() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Batch-wise Performance Comparison</CardTitle>
-          <p className="text-xs text-muted-foreground">Across every submitted exam attempt for each standard.</p>
         </CardHeader>
         <CardContent>
           <Table>

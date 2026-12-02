@@ -69,7 +69,6 @@ export default function StudentRegistered() {
             <CardContent className="flex flex-col items-center gap-2 py-6 text-center">
               <CheckCircle2 className="size-8 text-success" />
               <p className="text-lg font-semibold">Registered Successfully</p>
-              <p className="text-sm text-muted-foreground">Your application ID - keep it to track your application:</p>
               <button type="button" onClick={copyId} className="flex items-center gap-2 rounded-lg border bg-background px-4 py-2 font-mono text-xl font-semibold tracking-wider">
                 {submittedId} <Copy className="size-4 text-muted-foreground" />
               </button>
@@ -80,7 +79,6 @@ export default function StudentRegistered() {
         <Card className="shadow-md">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-xl"><Search className="size-5 text-primary" /> Track Your Application</CardTitle>
-            <CardDescription>Enter your application ID to see whether it has been verified.</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <form className="flex flex-wrap gap-2" onSubmit={track}>
@@ -104,10 +102,8 @@ export default function StudentRegistered() {
                       <Button className="self-start" onClick={downloadTicket} disabled={downloading}>
                         <Download /> {downloading ? "Preparing..." : "Download Hall Ticket"}
                       </Button>
-                      <p className="text-xs text-muted-foreground">The PDF opens with your date of birth in DDMMYYYY format.</p>
                     </div>
                   ) : (
-                    <p className="text-xs text-muted-foreground">Your hall ticket will be available once the exam is scheduled.</p>
                   )
                 )}
               </div>

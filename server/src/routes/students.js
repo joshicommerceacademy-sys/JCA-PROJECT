@@ -27,6 +27,7 @@ const DESK_ROUTES = [
     ["GET", /^\/$/],
     ["PUT", /^\/(\d+)\/(desk-allow|desk-disallow|desk-reappear|live-photo|assign-slot)$/],
     ["PUT", /^\/(desk-verify-all|desk-revoke-all)$/],
+    ["GET", /^\/desk-labs$/],
 ];
 router.use(
     asyncHandler(async (req, res, next) => {
@@ -58,6 +59,7 @@ const SELECT_STUDENT = `
            st.exam_id, e.name AS exam_name, st.registered_exam_id, re.name AS registered_exam_name, st.application_id, st.disallow_reason,
            st.registration_number, st.entered_roll_number,
            (SELECT ht.seat_number FROM hall_tickets ht WHERE ht.student_id = st.id AND ht.exam_id = st.exam_id AND ht.status = 'generated' ORDER BY ht.id DESC LIMIT 1) AS seat_number,
+           (SELECT l.name FROM hall_tickets ht JOIN centre_labs l ON l.id = ht.seat_lab_id WHERE ht.student_id = st.id AND ht.exam_id = st.exam_id AND ht.status = 'generated' ORDER BY ht.id DESC LIMIT 1) AS seat_lab_name,
            (SELECT CASE WHEN st.password_custom THEN ht.exam_password
                         WHEN e.password_mode = 'roll' THEN st.roll_number
                         WHEN e.password_mode = 'own' THEN e.own_password
@@ -72,6 +74,39 @@ const SELECT_STUDENT = `
     LEFT JOIN exams e ON e.id = st.exam_id
     LEFT JOIN registered_exams re ON re.id = st.registered_exam_id
 `;
+
+// Labs of this exam's centres with their free seats, for the Verification Desk lab dropdown.
+// A desk session can only read its own exam.
+router.get(
+    "/desk-labs",
+    asyncHandler(async (req, res) => {
+        const examId = Number(req.query.examId || (req.desk && req.desk.examId));
+        if (!examId) throw new ApiError(400, "examId is required.");
+        if (req.desk && examId !== req.desk.examId) throw new ApiError(403, "The verification desk cannot do this.");
+        const centres = await query(
+            "SELECT c.id, c.name FROM exam_centres ec JOIN centres c ON c.id = ec.centre_id WHERE ec.exam_id = $1 ORDER BY c.name",
+            [examId]
+        );
+        const labs = await query(
+            `SELECT l.id, l.name, l.centre_id,
+                    (SELECT COUNT(*)::int FROM lab_seats s WHERE s.lab_id = l.id) AS total,
+                    (SELECT COUNT(*)::int FROM hall_tickets ht JOIN lab_seats s ON s.lab_id = l.id AND s.seat_number = ht.seat_number
+                      WHERE ht.exam_id = $1 AND ht.seat_lab_id = l.id AND ht.status = 'generated') AS used
+             FROM centre_labs l WHERE l.centre_id = ANY($2::int[]) ORDER BY l.name`,
+            [examId, centres.map((c) => c.id)]
+        );
+        res.json({
+            status: "success",
+            data: {
+                centres: centres.map((c) => ({
+                    id: c.id,
+                    name: c.name,
+                    labs: labs.filter((l) => l.centre_id === c.id).map((l) => ({ id: l.id, name: l.name, free: Math.max(0, l.total - l.used) })),
+                })),
+            },
+        });
+    })
+);
 
 router.get(
     "/",
@@ -429,7 +464,9 @@ router.put(
         if (student.status === "allowed" && ticketId) {
             try { await sendHallTicketEmail(ticketId); emailed = true; } catch (error) { console.error("Hall ticket email failed:", error.message); }
         }
-        res.json({ status: "success", data: { emailed } });
+        await logExamEvent({ examId: exam.id, studentId: student.id, type: "candidate_data_pulled",
+            detail: `Candidate data manually pulled/linked to scheduled exam ${exam.id}` });
+        res.json({ status: "success", data: { emailed, ticketId: ticketId || null } });
     })
 );
 
@@ -453,7 +490,7 @@ router.put(
         }
         let seat = null;
         if (exam?.seat_number_required) {
-            seat = await assignSeat(student, exam.id);
+            seat = await assignSeat(student, exam.id, req.body.labId ? Number(req.body.labId) : null);
         }
         await query(
             `UPDATE students SET status = 'allowed', exam_access_allowed = true, disallow_reason = NULL, marked_absent = false,

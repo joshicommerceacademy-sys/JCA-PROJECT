@@ -33,22 +33,10 @@ const uploadStudentFiles = upload.fields([
     { name: "signature", maxCount: 1 },
 ]);
 
-const logoFolder = path.join(__dirname, "..", "..", "uploads", "logos");
-if (!fs.existsSync(logoFolder)) {
-    fs.mkdirSync(logoFolder, { recursive: true });
-}
-
-const logoStorage = multer.diskStorage({
-    destination: (req, file, cb) => cb(null, logoFolder),
-    filename: (req, file, cb) => {
-        const ext = path.extname(file.originalname);
-        const safeName = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}${ext}`;
-        cb(null, safeName);
-    },
-});
-
+// Exam logos are stored as data URLs in Neon rather than on Render's ephemeral filesystem,
+// so they remain available after deploys/restarts.
 const uploadExamLogo = multer({
-    storage: logoStorage,
+    storage: multer.memoryStorage(),
     limits: { fileSize: 5 * 1024 * 1024 },
     fileFilter: (req, file, cb) => {
         const allowed = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/svg+xml"];

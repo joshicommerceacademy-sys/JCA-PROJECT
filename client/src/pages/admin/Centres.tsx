@@ -114,7 +114,6 @@ export default function Centres() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Centres</h1>
-          <p className="text-sm text-muted-foreground">Manage exam centres</p>
         </div>
         <Button onClick={openCreate}>
           <Plus /> Add Centre

@@ -47,6 +47,7 @@ router.post(
              ON CONFLICT (exam_id, user_id) DO UPDATE SET last_login_at = now(), last_seen_at = now()`,
             [exam.id, login.userId]
         );
+        await query("INSERT INTO desk_login_events (exam_id, user_id, event) VALUES ($1, $2, 'login')", [exam.id, login.userId]);
         res.json({
             status: "success",
             data: {
@@ -60,10 +61,21 @@ router.post(
                     show_photo_signature: exam.show_photo_signature,
                     exam_date: exam.exam_date,
                     start_time: exam.start_time,
+                    logo_url: exam.logo_url || null,
                     desk_centre: login.centreId ? { id: login.centreId, name: login.centreName, code: login.centreCode } : null,
                 },
             },
         });
+    })
+);
+
+// Verification Desk sign-out: recorded with its time, shown on Reports > Verification Desk.
+router.post(
+    "/logout",
+    requireDesk,
+    asyncHandler(async (req, res) => {
+        await query("INSERT INTO desk_login_events (exam_id, user_id, event) VALUES ($1, $2, 'logout')", [req.desk.examId, req.desk.userId]);
+        res.json({ status: "success" });
     })
 );
 
@@ -100,6 +112,7 @@ router.get(
                 desk_closed: isDeskClosed(exam),
                 exam_date: exam.exam_date,
                 start_time: exam.start_time,
+                    logo_url: exam.logo_url || null,
             },
         });
     })

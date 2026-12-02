@@ -68,7 +68,6 @@ function TrackEntry() {
             <CardContent className="flex flex-col items-center gap-2 py-6 text-center">
               <CheckCircle2 className="size-8 text-success" />
               <p className="text-lg font-semibold">Registered Successfully</p>
-              <p className="text-sm text-muted-foreground">Your application ID - keep it to track your application:</p>
               <button
                 type="button"
                 onClick={() => { navigator.clipboard?.writeText(state.applicationId!); toast.success("Application ID copied") }}
@@ -83,7 +82,6 @@ function TrackEntry() {
         <Card className="shadow-md">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-xl"><Search className="size-5 text-primary" /> Track Your Application</CardTitle>
-            <CardDescription>Enter your application ID and press Track to see every stage with its date and time.</CardDescription>
           </CardHeader>
           <CardContent>
             <form
@@ -150,7 +148,6 @@ function TrackResult({ applicationId }: { applicationId: string }) {
         <Card className="shadow-md">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-xl"><Search className="size-5 text-primary" /> Your Application</CardTitle>
-            <CardDescription>Every stage of your application with its date and time.</CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-5">
             {loading && <p className="text-sm text-muted-foreground">Checking...</p>}
@@ -187,7 +184,6 @@ function TrackResult({ applicationId }: { applicationId: string }) {
                     <Button className="self-start" onClick={downloadTicket} disabled={downloading}>
                       <Download /> {downloading ? "Preparing..." : "Download Hall Ticket"}
                     </Button>
-                    <p className="text-xs text-muted-foreground">The PDF opens with your date of birth in DDMMYYYY format.</p>
                   </div>
                 )}
               </>

@@ -1,3 +1,4 @@
+const { plainQuestionText } = require("./questionText");
 const PDFDocument = require("pdfkit");
 const { query } = require("../db/pool");
 const { getScheduledStart } = require("./examWindow");
@@ -99,7 +100,7 @@ async function collectActivityRows(exam) {
         [exam.id]
     );
     for (const a of answers) {
-        const text = String(a.question_text || "").replace(/\s+/g, " ").slice(0, 70);
+        const text = plainQuestionText(a.question_text).replace(/\s+/g, " ").slice(0, 70);
         const change = a.previous_option ? ` (changed from ${a.previous_option})` : "";
         add(
             a.occurred_at, byId.get(a.student_id), "Answer selected",

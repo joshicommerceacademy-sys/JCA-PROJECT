@@ -33,13 +33,24 @@ router.get('/events', requireAdmin, async (req, res) => {
   try {
     const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 200, 1), 1000);
     const result = await pool.query(
-      `SELECT l.id, l.event_type, l.page_path, l.target_label, l.key_action, l.actor_role, l.actor_id, l.ip_address, l.user_agent, l.occurred_at,
-              CASE WHEN l.actor_role = 'admin' THEN a.full_name WHEN l.actor_role = 'student' THEN s.full_name ELSE NULL END AS actor_name,
-              CASE WHEN l.actor_role = 'admin' THEN a.email WHEN l.actor_role = 'student' THEN s.roll_number ELSE NULL END AS actor_reference
-       FROM activity_audit_logs l
-       LEFT JOIN admin_users a ON l.actor_role = 'admin' AND l.actor_id = a.id
-       LEFT JOIN students s ON l.actor_role = 'student' AND l.actor_id = s.id
-       ORDER BY l.occurred_at DESC LIMIT $1`, [limit]
+      `SELECT * FROM (
+         SELECT ('audit-' || l.id::text) AS id, l.event_type, l.page_path, l.target_label, l.key_action, l.actor_role, l.actor_id, l.ip_address, l.user_agent, l.occurred_at,
+                CASE WHEN l.actor_role = 'admin' THEN a.full_name WHEN l.actor_role = 'student' THEN s.full_name ELSE NULL END AS actor_name,
+                CASE WHEN l.actor_role = 'admin' THEN a.email WHEN l.actor_role = 'student' THEN s.roll_number ELSE NULL END AS actor_reference
+         FROM activity_audit_logs l
+         LEFT JOIN admin_users a ON l.actor_role = 'admin' AND l.actor_id = a.id
+         LEFT JOIN students s ON l.actor_role = 'student' AND l.actor_id = s.id
+         UNION ALL
+         SELECT ('exam-' || ev.id::text) AS id, ev.event_type, ('Exam: ' || COALESCE(e.name, ev.exam_id::text)) AS page_path,
+                ev.detail AS target_label, 'exam_process' AS key_action, 'system' AS actor_role, NULL::int AS actor_id,
+                ev.ip_address, NULL::text AS user_agent, ev.occurred_at,
+                COALESCE(st.full_name, 'Exam process') AS actor_name,
+                COALESCE(st.roll_number, e.name) AS actor_reference
+         FROM exam_event_log ev
+         LEFT JOIN students st ON st.id = ev.student_id
+         LEFT JOIN exams e ON e.id = ev.exam_id
+       ) combined
+       ORDER BY occurred_at DESC LIMIT $1`, [limit]
     );
     res.json({ status: 'success', data: result.rows });
   } catch (error) {

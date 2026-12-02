@@ -28,7 +28,6 @@ export default function ResultExams() {
         <CardHeader>
           <Link to="/" className="mb-2 flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft className="size-4" /> Home</Link>
           <CardTitle className="flex items-center gap-2 text-2xl">📊 Results</CardTitle>
-          <CardDescription>Only exams whose results have been approved by the academy are shown.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           {exams === null && <Skeleton className="h-24 w-full" />}

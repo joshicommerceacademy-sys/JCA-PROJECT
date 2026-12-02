@@ -60,11 +60,34 @@ router.get(
             [examId]
         );
 
+        // Question bank(s) the questions were pulled from, and how many questions of each are in this exam.
+        const questionBanks = await query(
+            `SELECT es.subject_label AS label, qb.name AS bank_name,
+                    (SELECT COUNT(*)::int FROM exam_questions eq WHERE eq.section_id = es.id) AS used
+             FROM exam_sections es JOIN question_banks qb ON qb.id = es.bank_id
+             WHERE es.exam_id = $1 ORDER BY es.ordinal`,
+            [examId]
+        );
+        const [{ n: attemptCount }] = await query("SELECT COUNT(*)::int AS n FROM exam_attempts WHERE exam_id = $1", [examId]);
+        const [{ n: inProgress }] = await query("SELECT COUNT(*)::int AS n FROM exam_attempts WHERE exam_id = $1 AND status = 'in_progress'", [examId]);
+
         res.json({
             status: "success",
             data: {
                 centres,
+                questionBanks,
                 exam: {
+                    questionsPulledAt: exam.questions_pulled_at || exam.created_at,
+                    attemptCount,
+                    questionsUsedTotal: attemptCount * (exam.question_count_actual || 0),
+                    questionsPullStartedAt: exam.questions_pull_started_at || exam.created_at,
+                    questionsPullCompletedAt: exam.questions_pull_completed_at || exam.questions_pulled_at || exam.created_at,
+                    questionsPullDurationMs: Number(exam.questions_pull_duration_ms || 0),
+                    resultsPulledAt: exam.results_pulled_at || null,
+                    resultsPullStartedAt: exam.results_pull_started_at || null,
+                    resultsPullCompletedAt: exam.results_pull_completed_at || exam.results_pulled_at || null,
+                    resultsPullDurationMs: Number(exam.results_pull_duration_ms || 0),
+                    inProgressCount: inProgress,
                     id: exam.id,
                     name: exam.name,
                     examDate: exam.exam_date,
@@ -214,6 +237,54 @@ router.get(
             examId: e.id, name: e.name, examDate: e.exam_date, startTime: e.start_time, stopped: !!e.stopped_at, logins, status,
         }));
         res.json({ status: "success", data: { exams: rows } });
+    })
+);
+
+// One exam's Verification Desk page: first sign-in, status, every login / logout, and the candidates
+// with their exam access (Allow / Disallow).
+router.get(
+    "/desk-exam",
+    asyncHandler(async (req, res) => {
+        const examId = Number(req.query.examId);
+        const [exam] = await query("SELECT id, name, exam_date, start_time FROM exams WHERE id = $1", [examId]);
+        if (!exam) throw new ApiError(404, "Exam not found.");
+        const events = await query(
+            "SELECT user_id, event, occurred_at FROM desk_login_events WHERE exam_id = $1 ORDER BY occurred_at DESC",
+            [examId]
+        );
+        const [seen] = await query("SELECT MAX(last_seen_at) AS last_seen FROM desk_sessions WHERE exam_id = $1", [examId]);
+        const logins = events.filter((e) => e.event === "login");
+        const firstOpened = logins.length ? logins[logins.length - 1].occurred_at : null;
+        const latest = events[0];
+        const fresh = !!seen?.last_seen && Date.now() - new Date(seen.last_seen).getTime() < 30 * 60 * 1000;
+        // Not started until the first sign-in; after that Active only while signed in and seen recently.
+        const status = !firstOpened ? "not_started" : latest?.event === "login" && fresh ? "active" : "inactive";
+        const students = await query(
+            `SELECT st.id, st.roll_number, st.full_name, st.status, st.exam_access_allowed, st.exam_access_allowed_at,
+                    st.disallow_reason, c.name AS centre_name
+             FROM students st LEFT JOIN centres c ON c.id = st.centre_id
+             WHERE st.exam_id = $1 ORDER BY st.roll_number`,
+            [examId]
+        );
+        res.json({
+            status: "success",
+            data: {
+                exam: { id: exam.id, name: exam.name, examDate: exam.exam_date, startTime: exam.start_time },
+                status,
+                firstOpenedAt: firstOpened,
+                events: events.map((e) => ({ userId: e.user_id, event: e.event, occurredAt: e.occurred_at })),
+                students: students.map((st) => ({
+                    id: st.id,
+                    rollNumber: st.roll_number,
+                    fullName: st.full_name,
+                    centreName: st.centre_name,
+                    verified: st.status === "allowed",
+                    allowed: !!st.exam_access_allowed,
+                    allowedAt: st.exam_access_allowed_at,
+                    disallowReason: st.disallow_reason,
+                })),
+            },
+        });
     })
 );
 

@@ -12,7 +12,7 @@ Common deploy errors ani upay:
 * `vite: not found` / `tsc: not found`  -> Ata fix ahe (client dev tools build madhe install hotat).
 * `Cannot find package.json`            -> files repo chya root la nahit (step 1).
 * `Unsupported engine / Node version`   -> Node 22.12 set ahe (`NODE_VERSION` ani `.node-version`).
-* `migrate` error / `DATABASE_URL`      -> `DATABASE_URL` Render Environment madhe takla ka te pahā (Neon "pooled" kinva direct, ssl chalu).
+* `migrate` error / `DATABASE_URL`      -> `DATABASE_URL` Render Environment madhe takla ka te pahā (Neon, ssl chalu).
 * Site chalu zali pan blank             -> `npm run build` ne `client/dist` banle ka te Render log madhe pahā.
 
 ---
