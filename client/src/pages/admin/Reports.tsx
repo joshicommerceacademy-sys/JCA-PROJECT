@@ -1,9 +1,10 @@
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useSearchParams } from "react-router-dom"
-import { FileBarChart, Users, Ticket, ClipboardCheck, BarChart3, Trophy, Monitor, Menu, KeyRound } from "lucide-react"
+import { FileBarChart, Users, UserCheck, Ticket, ClipboardCheck, BarChart3, Trophy, Monitor, Menu, KeyRound } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
 import RegistrationsByExam from "@/pages/admin/RegistrationsByExam"
+import RegistrationRegister from "@/pages/admin/RegistrationRegister"
 import HallTickets from "@/pages/admin/HallTickets"
 import Attendance from "@/pages/admin/Attendance"
 import Analytics from "@/pages/admin/Analytics"
@@ -16,6 +17,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 
 const reportTabs = [
   { id: "registrations", label: "Registrations", icon: Users },
+  { id: "registration", label: "Registration Numbers", icon: UserCheck },
   { id: "halltickets", label: "Hall Tickets", icon: Ticket },
   { id: "attendance", label: "Attendance", icon: ClipboardCheck },
   { id: "analytics", label: "Analytics", icon: BarChart3 },
@@ -67,6 +69,7 @@ export default function Reports() {
       </div>
 
       {tab === "registrations" && <RegistrationsByExam />}
+      {tab === "registration" && <RegistrationRegister />}
       {tab === "halltickets" && <HallTickets />}
       {tab === "attendance" && <Attendance />}
       {tab === "analytics" && <Analytics />}

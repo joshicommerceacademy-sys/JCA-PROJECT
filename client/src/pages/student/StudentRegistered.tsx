@@ -104,6 +104,7 @@ export default function StudentRegistered() {
                       </Button>
                     </div>
                   ) : (
+                    <p className="text-xs text-muted-foreground">Hall ticket will be available after it is generated.</p>
                   )
                 )}
               </div>

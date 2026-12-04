@@ -6,7 +6,7 @@ import { useNavigate } from "react-router-dom"
 import { ArrowLeft, Plus, Trash2, CalendarClock, Download, PlayCircle, Copy, Pencil, Library, ScrollText } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
 import { getErrorMessage } from "@/api/client"
-import { formatDate, formatDateTime } from "@/lib/formatDate"
+import { formatDate, formatDateTime, formatDurationMinutes } from "@/lib/formatDate"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -31,7 +31,7 @@ const emptyForm = {
   name: "", registeredExamId: "", standardId: "", centreId: "", centreIds: [] as string[], examDate: "", startTime: "",
   durationMinutes: "60", passingMarks: "40", notes: "",
   loginWindowMinutes: "30", gracePeriodMinutes: "25", submitButtonAfterMinutes: "0", showProvisionalResult: true,
-  compensateLateLogin: true, negativeMarking: false, seatNumberRequired: false, showPhotoSignature: false, calculatorAllowed: false, livePhotoCapture: false, calculatorAllowed: false, verificationCloseMinutes: "", verificationOpenMinutes: "", passwordMode: "dob", ownPassword: "", rollNumberSource: "auto",
+  compensateLateLogin: true, negativeMarking: false, seatNumberRequired: false, showPhotoSignature: false, calculatorAllowed: false, livePhotoCapture: false, verificationCloseMinutes: "", verificationOpenMinutes: "", passwordMode: "dob", ownPassword: "", rollNumberSource: "auto",
 }
 
 type SectionForm = { bankId: string; mode: "random" | "manual"; questionCount: string; questionIds: number[] }
@@ -58,7 +58,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
   const [sections, setSections] = React.useState<SectionForm[]>([])
   const [logoFile, setLogoFile] = React.useState<File | null>(null)
   const [editingExam, setEditingExam] = React.useState<any>(null)
-  const [editForm, setEditForm] = React.useState({ name: "", centreIds: [] as string[], examDate: "", startTime: "", durationMinutes: "60", passingMarks: "", notes: "", seatNumberRequired: false, showPhotoSignature: false, livePhotoCapture: false, verificationCloseMinutes: "", verificationOpenMinutes: "", passwordMode: "dob", ownPassword: "" })
+  const [editForm, setEditForm] = React.useState({ name: "", centreIds: [] as string[], examDate: "", startTime: "", durationMinutes: "60", passingMarks: "", notes: "", seatNumberRequired: false, showPhotoSignature: false, livePhotoCapture: false, calculatorAllowed: false, rollNumberSource: "auto", verificationCloseMinutes: "", verificationOpenMinutes: "", passwordMode: "dob", ownPassword: "" })
 
   const sectionsIncomplete = sections.some((s) =>
     !s.bankId || (s.mode === "random" ? !s.questionCount : s.questionIds.length === 0)
@@ -351,7 +351,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
                   <TableCell>{e.standard_name}</TableCell>
                   <TableCell>{e.centre_name}</TableCell>
                   <TableCell>{formatDate(e.exam_date)} · {e.start_time}</TableCell>
-                  <TableCell>{e.duration_minutes} min</TableCell>
+                  <TableCell className="font-mono">{formatDurationMinutes(e.duration_minutes)}</TableCell>
                   <TableCell>{e.question_count_actual}</TableCell>
                   <TableCell>
                     <div className="flex items-center gap-2">

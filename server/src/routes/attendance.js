@@ -82,7 +82,7 @@ router.get(
         if (!row) throw new ApiError(404, "Candidate not found.");
 
         const reappears = await query(
-            `SELECT id, reason, remaining_minutes, created_at, completed_at FROM reappear_requests
+            `SELECT id, reason, remaining_minutes, COALESCE(remaining_seconds, remaining_minutes * 60) AS remaining_seconds, created_at, completed_at FROM reappear_requests
              WHERE student_id = $1 AND exam_id = $2 ORDER BY created_at`,
             [row.id, row.exam_id]
         );

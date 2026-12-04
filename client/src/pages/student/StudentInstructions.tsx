@@ -106,7 +106,7 @@ export default function StudentInstructions() {
           <div className="grid grid-cols-2 gap-3 rounded-lg border bg-muted/30 p-4 text-sm sm:grid-cols-4">
             <div><p className="text-muted-foreground">Exam</p><p className="font-medium">{data.exam.name}</p></div>
             <div><p className="text-muted-foreground">Date</p><p className="font-medium">{formatDate(data.exam.examDate)}</p></div>
-            <ExamStartTimer examDate={data.exam.examDate} startTime={data.exam.startTime} resuming={data.resuming} remainingMinutes={data.remainingMinutes} />
+            <ExamStartTimer examDate={data.exam.examDate} startTime={data.exam.startTime} resuming={data.resuming} remainingSeconds={data.remainingSeconds} />
             <div><p className="text-muted-foreground">Questions</p><p className="font-medium">{data.totalQuestions}</p></div>
           </div>
 

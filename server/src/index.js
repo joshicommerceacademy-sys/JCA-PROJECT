@@ -66,6 +66,7 @@ app.use("/api/admin/students", require("./routes/students"));
 app.use("/api/admin/question-banks", require("./routes/questionBanks"));
 app.use("/api/admin/questions", require("./routes/questions"));
 app.use("/api/admin/registered-exams", require("./routes/registeredExams"));
+app.use("/api/admin/registrations", require("./routes/registrations"));
 app.use("/api/admin/exams", require("./routes/exams"));
 app.use("/api/admin/results", require("./routes/results"));
 app.use("/api/admin/hall-tickets", require("./routes/hallTickets"));

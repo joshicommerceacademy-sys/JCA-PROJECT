@@ -8,7 +8,7 @@ const KEY = "jca_pending_submit"
 export interface PendingSubmit {
   token: string
   reason: string
-  answers: Record<number, string>
+  answers: Record<number, string | null>
   attemptId: number
 }
 

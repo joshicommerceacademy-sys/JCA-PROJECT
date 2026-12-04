@@ -11,7 +11,8 @@ function syncDeadline(attempt) {
     return new Date(new Date(attempt.ends_at).getTime() + SYNC_GRACE_MINUTES * 60000);
 }
 
-// Merges a { questionId: "A".."D" } map into the attempt's saved answers. Only accepted while the
+// Merges a { questionId: "A".."D" | null } map into the attempt's saved answers (null = "Clear Response": the saved
+// answer is removed). Only accepted while the
 // attempt is still in progress and inside the sync window - so a device that was offline when its
 // timer hit zero can still deliver the answers it recorded before the deadline. Unknown question
 // ids and invalid options are ignored. Returns how many answers were stored.
@@ -23,13 +24,19 @@ async function mergeAnswers(attempt, exam, answers) {
     const validIds = new Set(await getAttemptQuestionIds(attempt));
     const ids = [];
     const options = [];
+    const clearIds = [];
     for (const [qid, option] of Object.entries(answers)) {
         const id = Number(qid);
-        if (!validIds.has(id) || !["A", "B", "C", "D"].includes(option)) continue;
+        if (!validIds.has(id)) continue;
+        if (option === null) { clearIds.push(id); continue; }
+        if (!["A", "B", "C", "D"].includes(option)) continue;
         ids.push(id);
         options.push(option);
     }
-    if (!ids.length) return 0;
+    if (clearIds.length) {
+        await query("DELETE FROM exam_attempt_answers WHERE attempt_id = $1 AND question_id = ANY($2::int[])", [attempt.id, clearIds]);
+    }
+    if (!ids.length) return clearIds.length;
 
     const before = await query(
         "SELECT question_id, selected_option FROM exam_attempt_answers WHERE attempt_id = $1 AND question_id = ANY($2::int[])",
@@ -45,7 +52,7 @@ async function mergeAnswers(attempt, exam, answers) {
          DO UPDATE SET selected_option = EXCLUDED.selected_option, answered_at = now()`,
         [attempt.id, ids, options]
     );
-    return ids.length;
+    return ids.length + clearIds.length;
 }
 
 module.exports = { SYNC_GRACE_MINUTES, syncDeadline, mergeAnswers };

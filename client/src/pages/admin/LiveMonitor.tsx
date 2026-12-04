@@ -17,9 +17,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table"
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select"
+import { formatDuration as formatHms, formatExamSchedule } from "@/lib/formatDate"
 
 const FLAGGED_REASONS = new Set(["tab_switch", "devtools", "fullscreen_exit"])
 const WINDOW_PRIORITY: Record<LiveWindowState, number> = { live: 0, upcoming: 1, ended: 2 }
@@ -27,12 +25,19 @@ const WINDOW_PRIORITY: Record<LiveWindowState, number> = { live: 0, upcoming: 1,
 type StatusFilter = "all" | "not_started" | "in_progress" | "stopped" | "submitted" | "flagged"
 type SortKey = "roll_number" | "progress" | "time_left"
 
+// Time left, always HH:MM:SS
 function formatDuration(ms: number) {
-  if (ms <= 0) return "0:00"
-  const totalSeconds = Math.floor(ms / 1000)
-  const m = Math.floor(totalSeconds / 60)
-  const s = totalSeconds % 60
-  return `${m}:${String(s).padStart(2, "0")}`
+  return formatHms(Math.max(0, Math.floor(ms / 1000)))
+}
+
+// A running exam whose device has gone silent (power cut, closed lid, lost internet) has a PAUSED clock - the server adds the
+// silent time back when the candidate returns. After 2 hours of silence the attempt counts as abandoned (needs reappear).
+const INTERRUPTED_AFTER_MS = 30_000
+const ABANDONED_AFTER_MS = 120 * 60_000
+function isInterrupted(c: MonitorCandidate, now: number) {
+  if (c.attempt_status !== "in_progress" || c.force_stopped_at || c.has_reappear || !c.attempt_last_seen_at) return false
+  const silent = now - new Date(c.attempt_last_seen_at).getTime()
+  return silent > INTERRUPTED_AFTER_MS && silent < ABANDONED_AFTER_MS
 }
 
 // "stopped" = the attempt was live (in_progress) but its window fully elapsed without ever
@@ -41,6 +46,7 @@ function formatDuration(ms: number) {
 function statusOf(c: MonitorCandidate, now: number) {
   if (c.attempt_status === "submitted") return "submitted" as const
   if (c.attempt_status === "in_progress") {
+    if (isInterrupted(c, now)) return "in_progress" as const
     if (c.ends_at && new Date(c.ends_at).getTime() <= now) return "stopped" as const
     // Restarted from Restart Exam (stopped on the spot) or Reappear granted but not yet back in.
     if (c.force_stopped_at || c.has_reappear) return "stopped" as const
@@ -90,9 +96,7 @@ export default function LiveMonitor() {
   const showIpColumn = !!settings?.ip_capture_enabled
   const navigate = useNavigate()
   // The selected exam lives in the URL (?exam=12), so Back from a candidate's page returns to the same exam.
-  const [searchParams, setSearchParams] = useSearchParams()
-  const examId = searchParams.get("exam") || searchParams.get("examId") || ""
-  const setExamId = React.useCallback((value: string) => setSearchParams({ exam: value }, { replace: true }), [setSearchParams])
+  const [searchParams] = useSearchParams()
   const [now, setNow] = React.useState(() => Date.now())
   const [search, setSearch] = React.useState("")
   const [statusFilter, setStatusFilter] = React.useState<StatusFilter>("all")
@@ -114,10 +118,9 @@ export default function LiveMonitor() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exams])
 
-  React.useEffect(() => {
-    if (examId || sortedExams.length === 0) return
-    setExamId(String(sortedExams[0].id))
-  }, [sortedExams, examId, setExamId])
+  // The monitor shows ONE exam: the one that is currently active (live first, then the next upcoming, then the latest ended).
+  // A link from another page that names an exam (?exam=12) is still honoured, so Back from a candidate returns to it.
+  const examId = searchParams.get("exam") || searchParams.get("examId") || (sortedExams[0] ? String(sortedExams[0].id) : "")
 
   const { data, isLoading } = useQuery<MonitorData>({
     queryKey: ["monitor", examId],
@@ -135,7 +138,7 @@ export default function LiveMonitor() {
       adminApi.reappear.create({ studentId, examId: Number(examId) }),
     onSuccess: (result, { name }) => {
       queryClient.invalidateQueries({ queryKey: ["monitor", examId] })
-      toast.success(`Reappear granted for ${name} — ${result.remainingMinutes} min remaining`)
+      toast.success(`Reappear granted for ${name} — ${formatHms(result.remainingSeconds ?? result.remainingMinutes * 60)} remaining`)
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   })
@@ -226,26 +229,13 @@ export default function LiveMonitor() {
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <div className="max-w-xs flex-1 min-w-48">
-          <Select value={examId} onValueChange={setExamId}>
-            <SelectTrigger className="w-full"><SelectValue placeholder="Select exam" /></SelectTrigger>
-            <SelectContent>
-              {sortedExams.map((e) => (
-                <SelectItem key={e.id} value={String(e.id)}>
-                  <span className="flex items-center gap-2">
-                    {e.name}
-                    {e.windowState === "live" && <span className="size-1.5 rounded-full bg-destructive" />}
-                  </span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        {selectedExam && <p className="text-lg font-semibold">{selectedExam.name}</p>}
         {selectedExam && windowBadge(selectedExam.windowState)}
+        {!selectedExam && <p className="text-sm text-muted-foreground">No exam is scheduled yet.</p>}
         {selectedExam && (
           <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
             <span className="text-muted-foreground">Scheduled exam time: </span>
-            <span className="font-semibold">{new Date(`${String(selectedExam.exam_date).slice(0, 10)}T${String(selectedExam.start_time).slice(0, 8)}`).toLocaleString()}</span>
+            <span className="font-semibold">{formatExamSchedule(selectedExam.exam_date, selectedExam.start_time)}</span>
           </div>
         )}
       </div>
@@ -360,11 +350,14 @@ export default function LiveMonitor() {
                       {status === "not_started" ? "—" : `${c.answered_count} / ${totalQuestions}`}
                     </TableCell>
                     <TableCell className="font-mono text-xs">
-                      {status === "in_progress" && remainingMs !== null
+                      {status === "in_progress" && isInterrupted(c, now) && c.ends_at && c.attempt_last_seen_at
+                        // Interrupted: the clock is paused at the time that was left when the device went silent.
+                        ? <span className="text-amber-600">{formatDuration(new Date(c.ends_at).getTime() - new Date(c.attempt_last_seen_at).getTime())} · paused</span>
+                        : status === "in_progress" && remainingMs !== null
                         ? formatDuration(remainingMs)
                         : status === "stopped" && (c.force_stopped_at || c.has_reappear)
                           // Restarted: the clock is paused at the time that was left.
-                          ? <span className="text-amber-600">{c.frozen_minutes ?? c.reappear_minutes ?? "—"} min · paused</span>
+                          ? <span className="text-amber-600">{c.frozen_seconds != null || c.reappear_seconds != null ? formatHms(c.frozen_seconds ?? c.reappear_seconds ?? 0) : "—"} · paused</span>
                           : status === "stopped"
                           ? <span className="text-destructive">needs reappear</span>
                           : "—"}

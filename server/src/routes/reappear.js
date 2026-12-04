@@ -47,9 +47,10 @@ router.get(
             `SELECT st.id, st.roll_number, st.full_name, ea.id AS attempt_id, ea.started_at, ea.ends_at, ea.last_seen_at,
                     (SELECT COUNT(*) FROM exam_attempt_answers a WHERE a.attempt_id = ea.id) AS answered_count,
                     (SELECT MAX(a.answered_at) FROM exam_attempt_answers a WHERE a.attempt_id = ea.id) AS last_activity_at,
-                    pr.id AS pending_id, pr.remaining_minutes AS pending_minutes, pr.reason AS pending_reason,
+                    pr.id AS pending_id, pr.remaining_minutes AS pending_minutes, COALESCE(pr.remaining_seconds, pr.remaining_minutes * 60) AS pending_seconds, pr.reason AS pending_reason,
                     ea.force_stopped_at,
-                    CASE WHEN ea.force_stopped_at IS NOT NULL THEN GREATEST(1, CEIL(EXTRACT(EPOCH FROM (ea.ends_at - ea.force_stopped_at)) / 60))::int END AS frozen_minutes
+                    CASE WHEN ea.force_stopped_at IS NOT NULL THEN GREATEST(1, CEIL(EXTRACT(EPOCH FROM (ea.ends_at - ea.force_stopped_at)) / 60))::int END AS frozen_minutes,
+                    CASE WHEN ea.force_stopped_at IS NOT NULL THEN GREATEST(1, ROUND(EXTRACT(EPOCH FROM (ea.ends_at - ea.force_stopped_at)))::int) END AS frozen_seconds
              FROM students st
              JOIN exam_attempts ea ON ea.student_id = st.id AND ea.exam_id = st.exam_id
              LEFT JOIN reappear_requests pr ON pr.student_id = st.id AND pr.exam_id = st.exam_id AND pr.status = 'pending'
@@ -67,17 +68,18 @@ router.get(
                 ),
                 new Date(r.ends_at).getTime()
             );
-            const detectedRemainingMinutes = Math.max(1, Math.min(exam.duration_minutes, Math.ceil((new Date(r.ends_at).getTime() - stopAt) / 60000)));
+            const detectedRemainingSeconds = Math.max(1, Math.min(exam.duration_minutes * 60, Math.round((new Date(r.ends_at).getTime() - stopAt) / 1000)));
+            const detectedRemainingMinutes = Math.ceil(detectedRemainingSeconds / 60);
             const windowExpired = new Date() >= new Date(r.ends_at);
             // Stopped with Restart Exam, waiting for the admin's Reappear: the clock is paused.
             if (r.force_stopped_at && !r.pending_id) {
-                return { ...r, detected_remaining_minutes: r.frozen_minutes, window_expired: false, has_pending: false, restarted: true };
+                return { ...r, detected_remaining_minutes: r.frozen_minutes, detected_remaining_seconds: r.frozen_seconds, window_expired: false, has_pending: false, restarted: true };
             }
             // Reappear already granted: the clock is paused at the time that was left.
             if (r.pending_id) {
-                return { ...r, detected_remaining_minutes: r.pending_minutes, window_expired: false, has_pending: true, restarted: String(r.pending_reason || "").startsWith("Restart Exam") };
+                return { ...r, detected_remaining_minutes: r.pending_minutes, detected_remaining_seconds: r.pending_seconds, window_expired: false, has_pending: true, restarted: String(r.pending_reason || "").startsWith("Restart Exam") };
             }
-            return { ...r, detected_remaining_minutes: detectedRemainingMinutes, window_expired: windowExpired, has_pending: false, restarted: false };
+            return { ...r, detected_remaining_minutes: detectedRemainingMinutes, detected_remaining_seconds: detectedRemainingSeconds, window_expired: windowExpired, has_pending: false, restarted: false };
         });
 
         res.json({ status: "success", data: candidates });

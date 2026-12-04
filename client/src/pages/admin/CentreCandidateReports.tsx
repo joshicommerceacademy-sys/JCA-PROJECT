@@ -1,3 +1,4 @@
+import { formatDate } from "@/lib/formatDate"
 import { useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
@@ -35,7 +36,7 @@ export default function CentreCandidateReports() {
       <TableHead>Centre Name</TableHead><TableHead>Exam</TableHead><TableHead>Date</TableHead><TableHead>Time</TableHead><TableHead>Total</TableHead><TableHead>Male</TableHead><TableHead>Female</TableHead><TableHead>Other</TableHead><TableHead>Live Monitor</TableHead>
     </TableRow></TableHeader><TableBody>{rows.map((r, i) => <TableRow key={`${r.examId}-${r.centre}-${i}`}>
       <TableCell><Button variant="link" className="h-auto p-0" onClick={() => navigate(`/admin/live-monitor?examId=${r.examId}`)}>{r.centre}</Button></TableCell>
-      <TableCell>{r.examName}</TableCell><TableCell>{String(r.date).slice(0,10)}</TableCell><TableCell>{r.time}</TableCell>
+      <TableCell>{r.examName}</TableCell><TableCell>{formatDate(String(r.date).slice(0, 10))}</TableCell><TableCell>{r.time}</TableCell>
       <TableCell>{r.total}</TableCell><TableCell>{r.male}</TableCell><TableCell>{r.female}</TableCell><TableCell>{r.other}</TableCell>
       <TableCell><Button size="sm" variant="outline" onClick={() => navigate(`/admin/live-monitor?examId=${r.examId}`)}>Open</Button></TableCell>
     </TableRow>)}</TableBody></Table></div>}

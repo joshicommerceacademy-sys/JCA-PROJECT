@@ -12,6 +12,7 @@ const { getSeatIndex, blockForSeat } = require("../utils/attemptQuestions");
 const { logAnswers } = require("../utils/answerLog");
 const { logExamEvent } = require("../utils/eventLog");
 const { notify } = require("../utils/notify");
+const { settleInterruption } = require("../utils/attemptTimer");
 
 // Restart Exam stopped this candidate's exam on the spot; nothing more is accepted until an admin
 // grants Reappear (which clears the stop).
@@ -24,6 +25,18 @@ const { getSettings } = require("../utils/settings");
 
 const router = express.Router();
 router.use(requireStudent);
+
+// Interrupted exams: if this candidate's device was silent for a while (power cut, closed lid, lost internet) the
+// silent time is added back to the deadline BEFORE anything else refreshes "last seen", so the timer is paused
+// for the whole interruption and the candidate gets back exactly the time that was left (utils/attemptTimer.js).
+router.use(async (req, _res, next) => {
+    try {
+        await settleInterruption(req.student.id);
+    } catch (error) {
+        console.error("[TIMER] could not settle interruption:", error.message);
+    }
+    next();
+});
 
 // When an exam hides the provisional result, the score must not reach the browser at all
 // (hiding it only in the UI would still leave it readable in the network response).
@@ -171,9 +184,11 @@ router.get(
             [student.id, exam.id]
         );
         const resuming = !!attempt;
-        const remainingMinutes = resuming
-            ? Math.max(0, Math.round((new Date(attempt.ends_at).getTime() - Date.now()) / 60000))
+        // Exact time left (seconds): the interruption, if any, has already been added back by the middleware above.
+        const remainingSeconds = resuming
+            ? Math.max(0, Math.round((new Date(attempt.ends_at).getTime() - Date.now()) / 1000))
             : null;
+        const remainingMinutes = resuming ? Math.ceil(remainingSeconds / 60) : null;
 
         // Subject-wise breakdown of the exam's fixed question set, for the pre-exam summary
         // page — shown before the attempt exists, so this comes from exam_sections (the
@@ -207,6 +222,7 @@ router.get(
                 totalQuestions: Number(totalQuestions),
                 resuming,
                 remainingMinutes,
+                remainingSeconds,
                 answeredCount: resuming ? Number(attempt.answered_count) : null,
             },
         });
@@ -359,17 +375,54 @@ router.put(
     })
 );
 
+// "Clear Response": removes the selected option of one question, as if it had never been answered.
+router.delete(
+    "/attempt/answer/:questionId",
+    asyncHandler(async (req, res) => {
+        const questionId = Number(req.params.questionId);
+        if (!Number.isInteger(questionId) || questionId <= 0) throw new ApiError(400, "A valid question is required.");
+
+        const [attempt] = await query(
+            "SELECT * FROM exam_attempts WHERE student_id = $1 AND status = 'in_progress' ORDER BY id DESC LIMIT 1",
+            [req.student.id]
+        );
+        if (!attempt) throw new ApiError(409, "This exam has ended.", "ATTEMPT_CLOSED");
+        assertNotForceStopped(attempt);
+        if (new Date() >= new Date(attempt.ends_at)) throw new ApiError(403, "Time is up for this exam.");
+
+        const removed = await query(
+            "DELETE FROM exam_attempt_answers WHERE attempt_id = $1 AND question_id = $2 RETURNING selected_option",
+            [attempt.id, questionId]
+        );
+        if (removed.length) {
+            const order = Array.isArray(attempt.question_order) ? attempt.question_order : [];
+            const no = order.indexOf(questionId) + 1;
+            logExamEvent({
+                examId: attempt.exam_id, studentId: attempt.student_id, type: "answer_cleared",
+                detail: `Answer cleared${no ? ` on Question ${no}` : ""} (was ${removed[0].selected_option})`,
+            }).catch(() => {});
+        }
+        res.json({ status: "success", data: { cleared: removed.length > 0 } });
+    })
+);
+
 // Timer sync (every 5 seconds from the exam page): the authoritative deadline and the server clock,
 // so the on-screen countdown always matches the real deadline (also after a reappear / restart).
 router.get(
     "/attempt/timer",
     asyncHandler(async (req, res) => {
+        // Asking for the timer is itself a sign of life: the device is reporting, so the clock is running.
         const [attempt] = await query(
-            "SELECT ends_at, status FROM exam_attempts WHERE student_id = $1 ORDER BY id DESC LIMIT 1",
+            `UPDATE exam_attempts SET last_seen_at = CASE WHEN status = 'in_progress' AND force_stopped_at IS NULL THEN now() ELSE last_seen_at END
+              WHERE id = (SELECT id FROM exam_attempts WHERE student_id = $1 ORDER BY id DESC LIMIT 1)
+          RETURNING ends_at, status, paused_seconds`,
             [req.student.id]
         );
         if (!attempt) throw new ApiError(404, "No exam attempt found.");
-        res.json({ status: "success", data: { endsAt: attempt.ends_at, now: new Date().toISOString(), attemptStatus: attempt.status } });
+        res.json({
+            status: "success",
+            data: { endsAt: attempt.ends_at, now: new Date().toISOString(), attemptStatus: attempt.status, pausedSeconds: Number(attempt.paused_seconds || 0) },
+        });
     })
 );
 

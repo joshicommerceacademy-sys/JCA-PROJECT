@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query"
 import { useNavigate, useParams, Link } from "react-router-dom"
 import { UserRound, CheckCircle2, Timer, Monitor, ArrowLeft, OctagonX, BookOpen, ListChecks } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
-import { formatDateTimeWithSeconds } from "@/lib/formatDate"
+import { formatDateTimeWithSeconds, formatDurationMsWithSeconds, formatDurationMinutes } from "@/lib/formatDate"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -36,7 +36,7 @@ export default function LiveExam() {
           <div><p className="text-muted-foreground">Batch started</p><p className="font-medium">{monitor?.exam.startedAt ? formatDateTimeWithSeconds(monitor.exam.startedAt) : "Not started yet"}</p></div>
           <div><p className="text-muted-foreground">Venue</p><p className="font-medium">{(monitor?.centres || []).map((c) => c.name).join(" / ") || "—"}</p></div>
           <div><p className="text-muted-foreground">First candidate started</p><p className="font-medium">{monitor?.exam.firstCandidateStartedAt ? formatDateTimeWithSeconds(monitor.exam.firstCandidateStartedAt) : "Not started yet"}</p></div>
-          <div><p className="text-muted-foreground">Duration</p><p className="font-medium">{monitor?.exam.durationMinutes} min</p></div>
+          <div><p className="text-muted-foreground">Duration</p><p className="font-medium">{formatDurationMinutes(monitor?.exam.durationMinutes)}</p></div>
           <div><p className="text-muted-foreground">Total Questions</p><p className="font-medium">{monitor?.exam.questionCount}</p></div>
           <div className="col-span-2 md:col-span-4"><p className="text-muted-foreground">Centres</p>
             {(monitor?.centres || []).length === 0 && <p className="font-medium">—</p>}
@@ -69,7 +69,7 @@ export default function LiveExam() {
           <div><p className="text-muted-foreground">Batch stopped</p><p className="font-medium">{formatDateTimeWithSeconds(monitor.exam.stoppedAt)}</p></div>
           <div><p className="text-muted-foreground">Result pull started</p><p className="font-medium">{monitor.exam.resultsPullStartedAt ? formatDateTimeWithSeconds(monitor.exam.resultsPullStartedAt) : "—"}</p></div>
           <div><p className="text-muted-foreground">Result pull completed</p><p className="font-medium">{monitor.exam.resultsPullCompletedAt ? formatDateTimeWithSeconds(monitor.exam.resultsPullCompletedAt) : "—"}</p></div>
-          <div><p className="text-muted-foreground">Result pull duration</p><p className="font-medium">{monitor.exam.resultsPullDurationMs != null ? `${(monitor.exam.resultsPullDurationMs / 60000).toFixed(2)} minutes` : "—"}</p></div>
+          <div><p className="text-muted-foreground">Result pull duration</p><p className="font-medium">{monitor.exam.resultsPullDurationMs != null ? formatDurationMsWithSeconds(monitor.exam.resultsPullDurationMs) : "—"}</p></div>
           <div>
             <p className="text-muted-foreground">Status</p>
             {(monitor.exam.inProgressCount || 0) === 0
@@ -87,7 +87,7 @@ export default function LiveExam() {
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
             <div><p className="text-muted-foreground">Question bank pull started</p><p className="font-medium">{monitor.exam.questionsPullStartedAt ? formatDateTimeWithSeconds(monitor.exam.questionsPullStartedAt) : "—"}</p></div>
             <div><p className="text-muted-foreground">Question bank pull completed</p><p className="font-medium">{monitor.exam.questionsPullCompletedAt ? formatDateTimeWithSeconds(monitor.exam.questionsPullCompletedAt) : "—"}</p></div>
-            <div><p className="text-muted-foreground">Time taken</p><p className="font-medium">{monitor.exam.questionsPullDurationMs != null ? `${(monitor.exam.questionsPullDurationMs / 60000).toFixed(2)} minutes` : "—"}</p></div>
+            <div><p className="text-muted-foreground">Time taken</p><p className="font-medium">{monitor.exam.questionsPullDurationMs != null ? formatDurationMsWithSeconds(monitor.exam.questionsPullDurationMs) : "—"}</p></div>
             <div><p className="text-muted-foreground">Questions used</p><p className="text-lg font-semibold">{monitor.exam.questionsUsedTotal ?? monitor.exam.questionCount}</p></div>
           </div>
           {(monitor.questionBanks || []).length > 0 && (
@@ -108,11 +108,3 @@ export default function LiveExam() {
   </div>
 }
 
-// "1 h 05 min 12 s" between two timestamps
-function durationText(from: string, to: string): string {
-  const seconds = Math.max(0, Math.round((new Date(to).getTime() - new Date(from).getTime()) / 1000))
-  const h = Math.floor(seconds / 3600)
-  const m = Math.floor((seconds % 3600) / 60)
-  const s = seconds % 60
-  return `${h ? `${h} h ` : ""}${m} min ${s} s`
-}

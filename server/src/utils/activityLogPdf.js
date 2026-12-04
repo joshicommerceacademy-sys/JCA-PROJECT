@@ -66,6 +66,8 @@ async function collectActivityRows(exam) {
         exam_started_by_admin: "Exam batch started",
         exam_stopped: "Exam batch stopped",
         password_changed: "Exam password changed",
+        exam_interrupted: "Exam interrupted (timer paused)",
+        answer_cleared: "Answer cleared",
     };
     for (const e of events) {
         add(e.occurred_at, e.student_id ? byId.get(e.student_id) : null, LABEL[e.event_type] || e.event_type, e.detail || "");

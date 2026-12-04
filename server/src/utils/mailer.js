@@ -83,6 +83,7 @@ async function getAccessToken() {
 function forgetAccessToken() {
     cachedAccessToken = null;
     cachedUntil = 0;
+    lastCheck = { at: 0, result: null };
 }
 
 function encodeHeader(value) {
@@ -203,4 +204,24 @@ async function sendMailBatch(items, sendFn, delayMs = Number(process.env.MAIL_SE
     return results;
 }
 
-module.exports = { sendMail, sendMailBatch, forgetAccessToken, getRefreshToken };
+// Settings > Email: is the saved Gmail permission really working right now? Asks Google for an access token (no email is
+// sent). A successful answer also clears an old "reconnect" warning left behind by an earlier failure. The answer is
+// kept for a minute so the Settings page polling does not hammer Google.
+let lastCheck = { at: 0, result: null };
+async function checkConnection({ force = false } = {}) {
+    if (!force && lastCheck.result && Date.now() - lastCheck.at < 60_000) return lastCheck.result;
+    let result;
+    try {
+        await getAccessToken();
+        await query("UPDATE app_settings SET gmail_error = NULL, gmail_error_at = NULL WHERE id = 1 AND gmail_error IS NOT NULL").catch(() => {});
+        result = { ok: true, reconnect: false, error: null };
+    } catch (error) {
+        // "Reconnect" only when Google really refused the saved permission; a network hiccup is not a lost connection.
+        result = { ok: false, reconnect: error.code === "GMAIL_RECONNECT", error: error.message };
+    }
+    lastCheck = { at: Date.now(), result };
+    return result;
+}
+function resetConnectionCheck() { lastCheck = { at: 0, result: null }; }
+
+module.exports = { sendMail, sendMailBatch, forgetAccessToken, getRefreshToken, checkConnection, resetConnectionCheck };

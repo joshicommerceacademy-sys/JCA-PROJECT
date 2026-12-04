@@ -4,7 +4,7 @@ import { ArrowLeft, Search, Download, CheckCircle2, Clock, Copy, Circle } from "
 import { toast } from "sonner"
 import { api, getErrorMessage } from "@/api/client"
 import { formatDateTimeWithSeconds } from "@/lib/formatDate"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { cn } from "@/lib/utils"
@@ -55,7 +55,7 @@ function TrackEntry() {
   const navigate = useNavigate()
   const location = useLocation()
   const [params] = useSearchParams()
-  const state = location.state as { applicationId?: string; justRegistered?: boolean } | null
+  const state = location.state as { applicationId?: string; justRegistered?: boolean; registrationNumber?: string; newRegistration?: boolean } | null
   const [trackId, setTrackId] = React.useState(state?.applicationId || params.get("id") || "")
 
   return (
@@ -75,6 +75,12 @@ function TrackEntry() {
               >
                 {state.applicationId} <Copy className="size-4 text-muted-foreground" />
               </button>
+              {state.registrationNumber && (
+                <p className="text-sm text-muted-foreground">
+                  Registration number: <span className="font-mono text-base font-semibold text-foreground">{state.registrationNumber}</span>
+                  {state.newRegistration ? " - also sent to your Gmail ID. Keep it for every future exam." : ""}
+                </p>
+              )}
             </CardContent>
           </Card>
         )}

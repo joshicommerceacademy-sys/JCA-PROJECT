@@ -120,7 +120,7 @@ function ToggleRow({
   disabled?: boolean
   onCheckedChange: (checked: boolean) => void
   title: string
-  description: string
+  description?: string
 }) {
   return (
     <div className="flex items-start gap-2">
@@ -138,7 +138,7 @@ function ToggleRow({
 function GmailCard() {
   const queryClient = useQueryClient()
   const [params, setParams] = useSearchParams()
-  const { data, isLoading } = useQuery({ queryKey: ["gmail-status"], queryFn: () => adminApi.gmail.status(), refetchInterval: 30_000 })
+  const { data, isLoading, isError, error, refetch, isFetching } = useQuery({ queryKey: ["gmail-status"], queryFn: () => adminApi.gmail.status(), refetchInterval: 30_000, retry: 2, refetchOnWindowFocus: true })
 
   React.useEffect(() => {
     if (params.get("gmail") === "connected") {
@@ -169,10 +169,22 @@ function GmailCard() {
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted-foreground">Status</span>
-          {isLoading ? <span>Checking…</span> : data?.needsReconnect ? <Badge variant="destructive">Connection expired - reconnect</Badge>
+          {isLoading ? <span>Checking…</span>
+            // The status could not be read at all (server / network problem): that is NOT the same as "not connected".
+            : isError && !data ? <Badge variant="warning">Status unavailable</Badge>
+            : data?.needsReconnect ? <Badge variant="destructive">Connection expired - reconnect</Badge>
             : data?.configured ? <Badge variant="success">Connected</Badge> : <Badge variant="warning">Not connected</Badge>}
           {data?.sender && <span className="text-muted-foreground">· sends from {data.sender}</span>}
         </div>
+        {isError && !data && (
+          <p className="text-sm text-muted-foreground">
+            Could not read the Gmail status ({getErrorMessage(error)}). Your connection may still be fine.{" "}
+            <button type="button" className="underline" onClick={() => refetch()} disabled={isFetching}>{isFetching ? "Checking…" : "Check again"}</button>
+          </p>
+        )}
+        {data?.configured && !data.needsReconnect && data.verified === null && data.verifyError && (
+          <p className="text-sm text-muted-foreground">Connected. Google could not be reached just now to double-check it ({data.verifyError}).</p>
+        )}
         {data?.needsReconnect && data.lastError && <p className="text-sm text-destructive">{data.lastError}</p>}
         {data && data.missing.length > 0 && (
           <p className="text-sm text-muted-foreground">

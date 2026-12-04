@@ -1,3 +1,4 @@
+import { formatDate } from "@/lib/formatDate"
 import * as React from "react"
 import { useNavigate } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
@@ -108,7 +109,7 @@ export default function GenerateHallTickets() {
                 </Avatar>
                 <div className="flex-1">
                   <p className="font-medium leading-tight">{s.full_name}</p>
-                  <p className="text-xs text-muted-foreground leading-tight">{s.email} · {s.phone} · DOB {s.dob?.slice(0, 10)}</p>
+                  <p className="text-xs text-muted-foreground leading-tight">{s.email} · {s.phone} · DOB {formatDate(s.dob)}</p>
                 </div>
                 <span className="font-mono text-xs text-muted-foreground">
                   Student Code: {assignedCodes[s.id] || s.student_code || "will be assigned"}

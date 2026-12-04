@@ -1,3 +1,4 @@
+import { formatDate } from "@/lib/formatDate"
 import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
@@ -333,7 +334,7 @@ export default function Students() {
               <div className="grid grid-cols-2 gap-x-4 gap-y-2">
                 <p><span className="text-muted-foreground">Email:</span> {viewing.email}</p>
                 <p><span className="text-muted-foreground">Phone:</span> {viewing.phone}</p>
-                <p><span className="text-muted-foreground">DOB:</span> {viewing.dob?.slice(0, 10)}</p>
+                <p><span className="text-muted-foreground">DOB:</span> {formatDate(viewing.dob)}</p>
                 <p><span className="text-muted-foreground">Gender:</span> {viewing.gender || "—"}</p>
                 <p><span className="text-muted-foreground">Centre:</span> {viewing.centre_name}</p>
                 <p><span className="text-muted-foreground">Student Code:</span> {viewing.student_code || "—"}</p>

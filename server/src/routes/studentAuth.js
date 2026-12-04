@@ -267,7 +267,7 @@ async function finishLogin(student, exam) {
     }
 
     const [pendingReappear] = await query(
-        "SELECT id, remaining_minutes FROM reappear_requests WHERE student_id = $1 AND exam_id = $2 AND status = 'pending'",
+        "SELECT id, remaining_minutes, remaining_seconds FROM reappear_requests WHERE student_id = $1 AND exam_id = $2 AND status = 'pending'",
         [student.id, exam.id]
     );
 
@@ -290,10 +290,13 @@ async function finishLogin(student, exam) {
                 "UPDATE reappear_requests SET status = 'completed', completed_at = now() WHERE id = $1",
                 [pendingReappear.id]
             );
+            // The granted time is exact to the second; last_seen_at restarts now so the time before this
+            // login is not treated as a second interruption.
+            const grantedSeconds = pendingReappear.remaining_seconds ?? Number(pendingReappear.remaining_minutes || 0) * 60;
             await client.query(
-                `UPDATE exam_attempts SET ends_at = now() + ($1 || ' minutes')::interval
+                `UPDATE exam_attempts SET ends_at = now() + ($1 || ' seconds')::interval, last_seen_at = now()
                  WHERE student_id = $2 AND exam_id = $3`,
-                [pendingReappear.remaining_minutes, student.id, exam.id]
+                [String(grantedSeconds), student.id, exam.id]
             );
             await client.query("COMMIT");
         } catch (error) {

@@ -8,7 +8,7 @@ import { getErrorMessage } from "@/api/client"
 import { useDisableCopy } from "@/hooks/useDisableCopy"
 import { initServerClock, serverNow } from "@/lib/serverClock"
 import { getExamWindow } from "@/lib/examWindow"
-import { formatDate } from "@/lib/formatDate"
+import { formatDate, formatDuration } from "@/lib/formatDate"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -156,7 +156,7 @@ export default function StudentExamSummary() {
               <AlertTriangle className="size-5 text-destructive" /> Exam Already Started
             </DialogTitle>
             <DialogDescription>
-              This exam has already been started for you. Your {data.answeredCount ?? 0} saved answer(s) are kept and you have {data.remainingMinutes} min left. Continue to resume it.
+              This exam has already been started for you. Your {data.answeredCount ?? 0} saved answer(s) are kept and you have {formatDuration(data.remainingSeconds)} left. Continue to resume it.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

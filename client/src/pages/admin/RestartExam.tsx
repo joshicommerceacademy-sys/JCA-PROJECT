@@ -1,3 +1,4 @@
+import { formatDuration, formatTimeWithSeconds } from "@/lib/formatDate"
 import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link, useSearchParams } from "react-router-dom"
@@ -16,12 +17,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 function timeLeft(c: MonitorCandidate, now: number) {
   if (!c.ends_at) return "—"
   const ms = new Date(c.ends_at).getTime() - now
-  if (ms <= 0) return "0:00"
-  const s = Math.floor(ms / 1000)
-  const h = Math.floor(s / 3600)
-  const m = Math.floor((s % 3600) / 60)
-  const sec = s % 60
-  return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`
+  return formatDuration(Math.max(0, Math.floor(ms / 1000)))
 }
 
 const FLAG_LABEL: Record<string, string> = {
@@ -71,7 +67,7 @@ export default function RestartExam() {
       queryClient.invalidateQueries({ queryKey: ["monitor", examId] })
       queryClient.invalidateQueries({ queryKey: ["reappear"] })
       queryClient.invalidateQueries({ queryKey: ["results"] })
-      toast.success(`Exam restarted. The candidate can select their roll number again and continue (${r.remainingMinutes} min left).`)
+      toast.success(`Exam restarted. The candidate can select their roll number again and continue (${formatDuration(r.remainingSeconds ?? r.remainingMinutes * 60)} left).`)
       setFlagTarget(null)
     },
     onError: (error) => { toast.error(getErrorMessage(error)); setFlagTarget(null) },
@@ -176,7 +172,7 @@ export default function RestartExam() {
                     <TableCell className="font-mono">{c.roll_number}</TableCell>
                     <TableCell><Badge variant="destructive">{FLAG_LABEL[c.submit_reason as string]}</Badge></TableCell>
                     <TableCell className="text-sm text-muted-foreground">
-                      {c.submitted_at ? new Date(c.submitted_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "—"}
+                      {c.submitted_at ? formatTimeWithSeconds(c.submitted_at) : "—"}
                     </TableCell>
                     <TableCell className="text-right">
                       <Button size="sm" variant="destructive" onClick={() => setFlagTarget(c)}><RotateCcw className="size-3.5" /> Restart Exam</Button>

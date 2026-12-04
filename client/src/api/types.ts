@@ -88,6 +88,21 @@ export interface RegisteredExam {
   created_at: string
 }
 
+// Reports > Registration: one candidate of the permanent register
+export interface RegistrationRecord {
+  id: number
+  registration_number: string
+  full_name: string
+  email: string
+  phone: string
+  dob: string | null
+  number_issued_by: "system" | "typed"
+  email_sent_at: string | null
+  email_error: string | null
+  created_at: string
+  applications: { studentId: number; registeredExamId: number | null; examName: string | null; applicationId: string | null; status: string; appliedAt: string }[]
+}
+
 export interface Student {
   disallow_reason?: string | null
   // The candidate's exam login password once the hall ticket exists (admin screens only).
@@ -235,11 +250,14 @@ export interface AttendanceDetails {
   answered_count: number
   total_questions: number | null
   suspicious: { id: number; event_type: "suspicious_warning" | "suspicious_flagged"; detail: string | null; occurred_at: string }[]
-  reappears: { id: number; reason: string | null; remaining_minutes: number | null; created_at: string; completed_at: string | null }[]
+  reappears: { id: number; reason: string | null; remaining_minutes: number | null; remaining_seconds?: number | null; created_at: string; completed_at: string | null }[]
 }
 
 export interface GmailStatus {
   configured: boolean
+  // true = Google accepted the saved permission just now; false = refused; null = could not be checked right now
+  verified?: boolean | null
+  verifyError?: string | null
   missing: string[]
   sender: string | null
   redirectUri: string | null
@@ -344,6 +362,11 @@ export interface MonitorCandidate {
   reappear_minutes?: number | null
   force_stopped_at?: string | null
   frozen_minutes?: number | null
+  frozen_seconds?: number | null
+  reappear_seconds?: number | null
+  paused_seconds?: number | null
+  interruption_count?: number | null
+  attempt_last_seen_at?: string | null
 }
 
 export interface MonitorData {
@@ -362,6 +385,7 @@ export interface MonitorData {
     questionsPullStartedAt?: string | null
     questionsPullCompletedAt?: string | null
     questionsPullDurationMs?: number
+    questionsUsedTotal?: number
     resultsPulledAt?: string | null
     resultsPullStartedAt?: string | null
     resultsPullCompletedAt?: string | null
@@ -433,6 +457,7 @@ export interface ReappearRequest {
   exam_name: string
   reason: string | null
   remaining_minutes: number | null
+  remaining_seconds?: number | null
   status: "pending" | "completed"
   created_at: string
   completed_at: string | null
@@ -461,6 +486,7 @@ export interface ReappearEligibleCandidate {
   answered_count: number
   last_activity_at: string | null
   detected_remaining_minutes: number
+  detected_remaining_seconds?: number
   has_pending?: boolean
   restarted?: boolean
   window_expired: boolean

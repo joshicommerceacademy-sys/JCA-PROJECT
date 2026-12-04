@@ -709,3 +709,47 @@ CREATE TABLE IF NOT EXISTS desk_login_events (
     occurred_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS desk_login_events_exam_idx ON desk_login_events (exam_id, occurred_at);
+
+-- ----------------------------------------------------------------
+-- v1.2.0: REGISTRATION (permanent candidate register).
+-- One row per registration number: the number, name, Gmail ID, mobile number and date of birth are stored here
+-- permanently, whatever happens to the exam applications (students rows) made with it.
+-- ----------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS registrations (
+    id                   SERIAL PRIMARY KEY,
+    registration_number  VARCHAR(40) NOT NULL,
+    full_name            VARCHAR(200) NOT NULL,
+    email                VARCHAR(150) NOT NULL,
+    phone                VARCHAR(20)  NOT NULL,
+    dob                  DATE,
+    gender               VARCHAR(10),
+    address              TEXT,
+    centre_id            INTEGER REFERENCES centres(id) ON DELETE SET NULL,
+    number_issued_by     VARCHAR(10) NOT NULL DEFAULT 'typed' CHECK (number_issued_by IN ('system', 'typed')),
+    email_sent_at        TIMESTAMPTZ,
+    email_error          TEXT,
+    created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_registrations_number ON registrations (lower(registration_number));
+CREATE INDEX IF NOT EXISTS idx_registrations_email ON registrations (lower(email));
+CREATE INDEX IF NOT EXISTS idx_registrations_phone ON registrations (right(regexp_replace(coalesce(phone, ''), '\D', '', 'g'), 10));
+
+-- Registration numbers saved before this table existed are copied in once (latest application of each number wins).
+INSERT INTO registrations (registration_number, full_name, email, phone, dob, gender, address, centre_id, created_at)
+SELECT DISTINCT ON (lower(s.registration_number))
+       s.registration_number, s.full_name, s.email, COALESCE(s.phone, ''), s.dob, s.gender, s.address, s.centre_id, s.created_at
+FROM students s
+WHERE s.registration_number IS NOT NULL AND s.registration_number <> ''
+ORDER BY lower(s.registration_number), s.id DESC
+ON CONFLICT DO NOTHING;
+
+-- ----------------------------------------------------------------
+-- v1.2.0: interrupted exams. The timer is paused while a candidate's device is not reporting (power cut,
+-- closed lid, lost internet): the paused time is added back to the deadline and kept for the record.
+-- Reappear time is now stored to the exact second.
+-- ----------------------------------------------------------------
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS paused_seconds INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS interruption_count INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE reappear_requests ADD COLUMN IF NOT EXISTS remaining_seconds INTEGER;
+UPDATE reappear_requests SET remaining_seconds = remaining_minutes * 60 WHERE remaining_seconds IS NULL AND remaining_minutes IS NOT NULL;

@@ -5,7 +5,7 @@ import { toast } from "sonner"
 import { RotateCcw, Trash2, Link2 } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
 import { getErrorMessage } from "@/api/client"
-import { formatDateTime } from "@/lib/formatDate"
+import { formatDateTime, formatDuration } from "@/lib/formatDate"
 import type { Exam, ReappearEligibleCandidate, ReappearRequest } from "@/api/types"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -63,7 +63,7 @@ export default function Reappear() {
       }),
     onSuccess: (data) => {
       invalidate()
-      toast.success(`Reappear granted for ${granting?.full_name} — ${data.remainingMinutes} min remaining`)
+      toast.success(`Reappear granted for ${granting?.full_name} — ${formatDuration(data.remainingSeconds ?? data.remainingMinutes * 60)} remaining`)
       setGranting(null)
       setReason("")
     },
@@ -153,7 +153,7 @@ export default function Reappear() {
                   <TableCell className="text-xs text-muted-foreground">{c.answered_count}</TableCell>
                   <TableCell>
                     <Badge variant={c.window_expired ? "destructive" : "warning"}>
-                      {c.detected_remaining_minutes} min{c.has_pending || c.restarted ? " · time paused" : ""}
+                      {formatDuration(c.detected_remaining_seconds ?? c.detected_remaining_minutes * 60)}{c.has_pending || c.restarted ? " · time paused" : ""}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right">
@@ -203,7 +203,7 @@ export default function Reappear() {
                   <TableCell className="font-mono text-xs">{r.roll_number}</TableCell>
                   <TableCell className="font-medium">{r.student_name}</TableCell>
                   <TableCell className="text-sm text-muted-foreground">{r.reason || "—"}</TableCell>
-                  <TableCell className="text-sm">{r.remaining_minutes ? `${r.remaining_minutes} min` : "—"}</TableCell>
+                  <TableCell className="text-sm">{r.remaining_seconds || r.remaining_minutes ? formatDuration(r.remaining_seconds ?? (r.remaining_minutes ?? 0) * 60) : "—"}</TableCell>
                   <TableCell>
                     <Badge variant={r.status === "completed" ? "success" : "warning"}>{r.status}</Badge>
                   </TableCell>
@@ -240,7 +240,7 @@ export default function Reappear() {
           <div className="flex flex-col gap-1.5">
             <Label>Detected Remaining Time</Label>
             <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm font-medium">
-              {granting?.detected_remaining_minutes} minutes
+              {granting ? formatDuration(granting.detected_remaining_seconds ?? granting.detected_remaining_minutes * 60) : ""}
             </div>
             <p className="text-xs text-muted-foreground">
               Computed from when the exam actually stopped — the exam's total duration minus the

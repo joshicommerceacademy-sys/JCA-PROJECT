@@ -19,7 +19,7 @@ export function useVisiblePending(isPending: boolean, minMs = 1500) {
 }
 
 // Green signal with a live seconds counter: "Processing… 1s", "2s", "3s" ...
-export function ProcessingIndicator({ active }: { active: boolean }) {
+export function ProcessingIndicator({ active, label = "Processing…" }: { active: boolean; label?: string }) {
   const [seconds, setSeconds] = React.useState(0)
   React.useEffect(() => {
     if (!active) { setSeconds(0); return }
@@ -34,7 +34,7 @@ export function ProcessingIndicator({ active }: { active: boolean }) {
         <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-75" />
         <span className="relative inline-flex size-3 rounded-full bg-success" />
       </span>
-      <span>Processing… {seconds}s</span>
+      <span>{label} {seconds}s</span>
     </div>
   )
 }

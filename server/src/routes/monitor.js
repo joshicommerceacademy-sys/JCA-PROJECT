@@ -6,6 +6,7 @@ const { deskLogins } = require("../utils/deskUser");
 const { logExamEvent } = require("../utils/eventLog");
 const { buildDeskReportPdf } = require("../utils/deskReportPdf");
 const { grantReappear } = require("../utils/grantReappear");
+const { formatHms } = require("../utils/attemptTimer");
 
 const router = express.Router();
 router.use(requireAdmin);
@@ -30,11 +31,14 @@ router.get(
                     GREATEST(ea.last_seen_at, (SELECT MAX(a.answered_at) FROM exam_attempt_answers a WHERE a.attempt_id = ea.id)) AS last_activity_at,
                     EXISTS (SELECT 1 FROM reappear_requests rr WHERE rr.student_id = st.id AND rr.exam_id = st.exam_id AND rr.status = 'pending') AS has_reappear,
                     (SELECT rr.remaining_minutes FROM reappear_requests rr WHERE rr.student_id = st.id AND rr.exam_id = st.exam_id AND rr.status = 'pending' ORDER BY rr.id DESC LIMIT 1) AS reappear_minutes,
+                    (SELECT COALESCE(rr.remaining_seconds, rr.remaining_minutes * 60) FROM reappear_requests rr WHERE rr.student_id = st.id AND rr.exam_id = st.exam_id AND rr.status = 'pending' ORDER BY rr.id DESC LIMIT 1) AS reappear_seconds,
                     ea.force_stopped_at,
                     -- Live Monitor: the device reports every 5 s. Internet = a recent report; Active = recent mouse / keyboard / touch.
                     (ea.status = 'in_progress' AND ea.last_seen_at > now() - interval '20 seconds') AS internet_on,
                     (ea.status = 'in_progress' AND ea.last_mouse_at > now() - interval '15 seconds') AS mouse_active,
                     CASE WHEN ea.force_stopped_at IS NOT NULL THEN GREATEST(1, CEIL(EXTRACT(EPOCH FROM (ea.ends_at - ea.force_stopped_at)) / 60))::int END AS frozen_minutes,
+                    CASE WHEN ea.force_stopped_at IS NOT NULL THEN GREATEST(1, ROUND(EXTRACT(EPOCH FROM (ea.ends_at - ea.force_stopped_at)))::int) END AS frozen_seconds,
+                    ea.paused_seconds, ea.interruption_count, ea.last_seen_at AS attempt_last_seen_at,
                     (SELECT COUNT(*) FROM exam_attempt_answers a WHERE a.attempt_id = ea.id) AS answered_count
              FROM students st
              LEFT JOIN centres c ON c.id = st.centre_id
@@ -191,12 +195,12 @@ router.post(
         await query("UPDATE students SET pending_command = 'restart', pending_command_at = now() WHERE id = $1", [student.id]);
         await logExamEvent({
             examId: student.exam_id, studentId: student.id, type: "flag_restart",
-            detail: `Exam re-opened after flagged submit (${attempt.submit_reason}); ${grant.remainingMinutes} min left`, ip: student.last_ip,
+            detail: `Exam re-opened after flagged submit (${attempt.submit_reason}); ${formatHms(grant.remainingSeconds)} left`, ip: student.last_ip,
         });
         res.json({
             status: "success",
-            message: `${student.full_name}'s exam was restarted. They can select their roll number again and continue with ${grant.remainingMinutes} min left.`,
-            data: { remainingMinutes: grant.remainingMinutes },
+            message: `${student.full_name}'s exam was restarted. They can select their roll number again and continue with ${formatHms(grant.remainingSeconds)} left.`,
+            data: { remainingMinutes: grant.remainingMinutes, remainingSeconds: grant.remainingSeconds },
         });
     })
 );

@@ -1,15 +1,10 @@
-const { notify } = require("../utils/notify");
 const express = require("express");
-const bcrypt = require("bcryptjs");
 const { query } = require("../db/pool");
 const { asyncHandler, ApiError } = require("../utils/asyncHandler");
 const { uploadStudentFiles } = require("../middleware/upload");
-const { formatDobPassword } = require("../utils/idGenerators");
-const { saveStudentUploads, copyStudentFiles } = require("../utils/studentFiles");
-const { sendRegistrationNumberEmail } = require("../utils/registrationNumberMail");
+const { saveStudentUploads } = require("../utils/studentFiles");
+const registrations = require("../utils/registrations");
 const { nextRegistrationNumber } = require("../utils/idGenerators");
-const { nextApplicationId } = require("../utils/idGenerators");
-const { autoAssignSlots } = require("../utils/slots");
 const { SELECT_TICKET_JOIN } = require("../utils/hallTicketMail");
 const { buildHallTicketPdf } = require("../utils/hallTicketPdf");
 const { buildResultPdf } = require("../utils/resultPdf");
@@ -66,25 +61,24 @@ router.get("/exams/:id", requireRegistrationOn, asyncHandler(async (req, res) =>
     res.json({ status: "success", data: exam });
 }));
 
-// Registration number look-up: a candidate who typed a registration number that is already saved gets their full
-// details back at once (name, contact, date of birth, centre, photo and signature), so the form fills itself.
-// Limited per IP so numbers cannot be guessed in bulk.
+// Registration number look-up: a candidate who types a registration number that is already saved gets back ONLY
+// their name, mobile number, Gmail ID and date of birth, so the form shows them (nothing else about the candidate
+// leaves the server). Limited per IP so numbers cannot be guessed in bulk.
 const lookupHits = new Map();
-router.get("/registration-number/:number", requireRegistrationOn, asyncHandler(async (req, res) => {
+function limitHits(map, req, max, message) {
     const ip = req.ip || "unknown";
     const now = Date.now();
-    const recent = (lookupHits.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
-    if (recent.length >= 30) throw new ApiError(429, "Too many look-ups. Please wait a few minutes and try again.");
+    const recent = (map.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
+    if (recent.length >= max) throw new ApiError(429, message);
     recent.push(now);
-    lookupHits.set(ip, recent);
+    map.set(ip, recent);
+}
+router.get("/registration-number/:number", requireRegistrationOn, asyncHandler(async (req, res) => {
+    limitHits(lookupHits, req, 30, "Too many look-ups. Please wait a few minutes and try again.");
 
     const number = String(req.params.number || "").trim();
     if (number.length < 2) return res.json({ status: "success", data: null });
-    const [row] = await query(
-        `SELECT full_name, email, phone, dob, gender, address, centre_id, photo_url, signature_url, entered_roll_number, registered_exam_id
-         FROM students WHERE lower(registration_number) = lower($1) ORDER BY id DESC LIMIT 1`,
-        [number]
-    );
+    const row = await registrations.findByNumber(number);
     let alreadyApplied = false;
     if (row && req.query.registeredExamId) {
         const [dup] = await query(
@@ -96,11 +90,34 @@ router.get("/registration-number/:number", requireRegistrationOn, asyncHandler(a
     res.json({
         status: "success",
         data: row ? {
-            fullName: row.full_name, email: row.email, phone: row.phone, dob: row.dob ? new Date(row.dob).toISOString().slice(0, 10) : "",
-            gender: row.gender || "", address: row.address || "", centreId: row.centre_id, photoUrl: row.photo_url, signatureUrl: row.signature_url,
-            rollNumber: row.entered_roll_number || "", alreadyApplied,
+            registrationNumber: row.registration_number, fullName: row.full_name, email: row.email, phone: row.phone,
+            dob: row.dob ? String(row.dob).slice(0, 10) : "", alreadyApplied,
         } : null,
     });
+}));
+
+// "Is this mobile number / Gmail ID already registered?" - asked by the form as the candidate fills it in, so a
+// candidate who already has a registration number is told at once instead of getting a second one.
+const checkHits = new Map();
+router.post("/registration-check", requireRegistrationOn, asyncHandler(async (req, res) => {
+    limitHits(checkHits, req, 60, "Too many checks. Please wait a few minutes and try again.");
+    const { email, phone, registrationNumber } = req.body || {};
+    const own = registrationNumber ? await registrations.findByNumber(registrationNumber) : null;
+    const match = await registrations.findByContact({ email, phone, exceptId: own ? own.id : null });
+    res.json({ status: "success", data: match ? { registered: true, field: match.field } : { registered: false } });
+}));
+
+// A candidate who forgot the registration number gets it emailed to the Gmail ID it was registered with (never shown
+// on screen, so nobody can read another person's number by typing their mobile number).
+const resendHits = new Map();
+router.post("/registration-number/resend", requireRegistrationOn, asyncHandler(async (req, res) => {
+    limitHits(resendHits, req, 5, "Too many requests. Please wait a few minutes and try again.");
+    const { email, phone } = req.body || {};
+    if (!String(email || "").trim() && !String(phone || "").trim()) throw new ApiError(400, "Enter your mobile number or Gmail ID.");
+    const match = await registrations.findByContact({ email, phone });
+    if (match) await registrations.emailRegistrationNumber(match.row);
+    // The same answer whether or not it was found.
+    res.json({ status: "success", message: "If this mobile number or Gmail ID is registered, the registration number has been emailed to the registered Gmail ID." });
 }));
 
 // Exam names (same as the registration form) whose results the admin has enabled.
@@ -178,59 +195,66 @@ router.post("/result-pdf", requireResultOn, asyncHandler(async (req, res) => {
 
 router.post("/registration", requireRegistrationOn, uploadStudentFiles, asyncHandler(async (req, res) => {
     const { fullName, email, phone, dob, gender, address, centreId, registeredExamId, registrationNumber, rollNumber, newRegistration } = req.body;
-    if (!fullName || !email || !phone || !dob || !centreId || !registeredExamId) {
-        throw new ApiError(400, "Exam, full name, email, phone, date of birth and centre are required.");
-    }
+    if (!centreId || !registeredExamId) throw new ApiError(400, "Exam and centre are required.");
     const [regExam] = await query("SELECT id, name, registration_number_required, roll_number_field FROM registered_exams WHERE id = $1", [registeredExamId]);
     if (!regExam) throw new ApiError(400, "Please select a valid exam.");
-    // The optional fields are only asked for (and only accepted) when this exam's form has them switched on.
-    // "New registration": a first-time candidate has no registration number yet, so the system issues one (and emails it).
-    const isNewRegistration = regExam.registration_number_required && (newRegistration === true || newRegistration === "true");
-    const regNo = regExam.registration_number_required ? (isNewRegistration ? await nextRegistrationNumber() : String(registrationNumber || "").trim().slice(0, 40)) : "";
     const enteredRoll = regExam.roll_number_field ? String(rollNumber || "").trim().slice(0, 40) : "";
-    if (regExam.registration_number_required && !regNo) throw new ApiError(400, "Registration number is required.");
     if (regExam.roll_number_field && !enteredRoll) throw new ApiError(400, "Roll number is required.");
-    if (regNo) {
-        const [sameNo] = await query("SELECT id FROM students WHERE lower(registration_number) = lower($1) AND registered_exam_id = $2", [regNo, regExam.id]);
-        if (sameNo) throw new ApiError(409, "This registration number has already applied for this exam.");
-    }
-    // One email may apply to any number of exams, but only once for each exam.
-    const [existing] = await query(
-        "SELECT id FROM students WHERE lower(email) = lower($1) AND registered_exam_id = $2",
-        [email.trim(), regExam.id]
-    );
-    if (existing) throw new ApiError(409, "This email has already applied for this exam. You can use the same email to apply for a different exam.");
-    const [centre] = await query("SELECT id FROM centres WHERE id = $1 AND status = 'active'", [centreId]);
-    if (!centre) throw new ApiError(400, "Please select an active exam centre.");
 
-    const applicationId = await nextApplicationId();
-    const passwordHash = await bcrypt.hash(formatDobPassword(dob), 10);
-    const [student] = await query(
-        `INSERT INTO students (roll_number, full_name, email, phone, dob, gender, address, centre_id, photo_url, signature_url, password_hash, status, registered_exam_id, application_id, registration_number, entered_roll_number)
-         VALUES (NULL, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'pending', $11, $12, $13, $14)
-         RETURNING id, full_name, email, status, created_at, application_id`,
-        [fullName.trim(), email.trim().toLowerCase(), phone.trim(), dob, gender || null, address || null, centreId, null, null, passwordHash, regExam.id, applicationId, regNo || null, enteredRoll || null]
-    );
-    await saveStudentUploads(student.id, req.files);
-    // Returning candidate: keep the photo / signature saved with their earlier registration unless new ones were uploaded.
-    if (regNo) {
-        const [earlier] = await query("SELECT id FROM students WHERE lower(registration_number) = lower($1) AND id <> $2 ORDER BY id DESC LIMIT 1", [regNo, student.id]);
-        if (earlier) {
-            await copyStudentFiles(earlier.id, student.id);
-        } else {
-            // A NEW candidate (nobody has used this registration number before): email them their registration number.
-            // Returning candidates already have it, so they get nothing. Sent in the background; a mail problem never fails the registration.
-            sendRegistrationNumberEmail({
-                to: email.trim().toLowerCase(), fullName: fullName.trim(), registrationNumber: regNo, examName: regExam.name, applicationId: student.application_id,
-            }).catch((error) => console.error("Registration number email failed:", error.message));
-        }
+    // ---- Exam WITHOUT a registration number: the original single application ----
+    if (!regExam.registration_number_required) {
+        if (!fullName || !email || !phone || !dob) throw new ApiError(400, "Full name, email, phone, date of birth and centre are required.");
+        const [existing] = await query("SELECT id FROM students WHERE lower(email) = lower($1) AND registered_exam_id = $2", [email.trim(), regExam.id]);
+        if (existing) throw new ApiError(409, "This email has already applied for this exam. You can use the same email to apply for a different exam.");
+        const student = await registrations.applyToExam({
+            registration: { registration_number: "", full_name: fullName.trim(), email: email.trim().toLowerCase(), phone: phone.trim(), dob, gender: gender || null, address: address || null },
+            regExam, centreId, enteredRoll, saveUploads: (id) => saveStudentUploads(id, req.files),
+        });
+        return res.status(201).json({ status: "success", message: "Registration submitted. The academy will verify your registration.", data: { ...student, registration_number: null } });
     }
-    notify({
-        type: "registration", title: "New registration", message: `${fullName.trim()} applied for ${regExam.name}`,
-        studentId: student.id, studentName: fullName.trim(),
+
+    // ---- Exam WITH a registration number ----
+    const isNew = newRegistration === true || newRegistration === "true";
+    const typedNumber = String(registrationNumber || "").trim().slice(0, 40);
+    if (!isNew && !typedNumber) throw new ApiError(400, "Registration number is required.");
+
+    let registration = isNew ? null : await registrations.findByNumber(typedNumber);
+    let createdNow = false;
+    if (!registration) {
+        // A first-time candidate (new number issued by the system, or a number typed for the first time): the name, Gmail ID,
+        // mobile number and date of birth are saved permanently with it.
+        if (!fullName || !email || !phone || !dob) throw new ApiError(400, "Full name, Gmail ID, mobile number and date of birth are required.");
+        // Already registered under a registration number? Say so instead of making another one.
+        const match = await registrations.findByContact({ email, phone });
+        if (match) throw registrations.alreadyRegisteredError(match);
+        registration = await registrations.createRegistration({
+            registrationNumber: isNew ? await nextRegistrationNumber() : typedNumber,
+            fullName: fullName.trim(), email, phone, dob, gender, address, centreId, issuedBy: isNew ? "system" : "typed",
+        });
+        createdNow = true;
+    }
+
+    let student;
+    try {
+        student = await registrations.applyToExam({
+            registration, regExam, centreId, enteredRoll,
+            saveUploads: (id) => saveStudentUploads(id, req.files),
+        });
+    } catch (error) {
+        // A brand-new registration whose application failed (e.g. no such centre) must not leave a stray number behind.
+        if (createdNow) await query("DELETE FROM registrations WHERE id = $1", [registration.id]).catch(() => {});
+        throw error;
+    }
+
+    // A NEW candidate gets their registration number by email, in the background: a mail problem never fails the registration.
+    // Returning candidates already have their number, so they get nothing.
+    if (createdNow) registrations.emailRegistrationNumber(registration, { examName: regExam.name, applicationId: student.application_id });
+
+    res.status(201).json({
+        status: "success",
+        message: "Registration submitted. The academy will verify your registration.",
+        data: { ...student, registration_number: registration.registration_number, new_registration: createdNow },
     });
-    autoAssignSlots(regExam.id).catch((error) => console.error("Auto batch allocation failed:", error.message));
-    res.status(201).json({ status: "success", message: "Registration submitted. The academy will verify your registration.", data: { ...student, registration_number: regNo || null } });
 }));
 
 // "Track Your Application": status by application ID, and the hall ticket PDF once verified.

@@ -1,6 +1,7 @@
 const { query } = require("../db/pool");
 const { ApiError } = require("./asyncHandler");
 const { logExamEvent } = require("./eventLog");
+const { formatHms } = require("./attemptTimer");
 
 // Re-enables a candidate whose exam was started but interrupted: records a pending reappear (the
 // deadline is extended at the moment they log back in, see routes/studentAuth.js) and releases
@@ -52,23 +53,25 @@ async function grantReappear(studentId, examId, reason) {
         ),
         new Date(attempt.ends_at).getTime()
     );
-    let minutes = Math.max(1, Math.min(exam.duration_minutes, Math.ceil((new Date(attempt.ends_at).getTime() - stopAt) / 60000)));
+    // Exact time left, to the second (not rounded up to whole minutes).
+    let seconds = Math.max(1, Math.min(exam.duration_minutes * 60, Math.round((new Date(attempt.ends_at).getTime() - stopAt) / 1000)));
     // Stopped on the spot with Restart Exam: the candidate continues with exactly the time that was
     // left at that moment (the clock was paused).
     if (attempt.force_stopped_at) {
-        minutes = Math.max(1, Math.ceil((new Date(attempt.ends_at).getTime() - new Date(attempt.force_stopped_at).getTime()) / 60000));
+        seconds = Math.max(1, Math.round((new Date(attempt.ends_at).getTime() - new Date(attempt.force_stopped_at).getTime()) / 1000));
     }
+    const minutes = Math.ceil(seconds / 60);
 
     const [inserted] = await query(
-        `INSERT INTO reappear_requests (student_id, exam_id, reason, remaining_minutes)
-         VALUES ($1, $2, $3, $4) RETURNING id`,
-        [studentId, examId, reason || null, minutes]
+        `INSERT INTO reappear_requests (student_id, exam_id, reason, remaining_minutes, remaining_seconds)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+        [studentId, examId, reason || null, minutes, seconds]
     );
     await query("UPDATE students SET login_session_id = NULL, login_claimed_at = NULL WHERE id = $1", [studentId]);
     // The pending reappear now carries the paused time; the stop is lifted.
     await query("UPDATE exam_attempts SET force_stopped_at = NULL WHERE id = $1", [attempt.id]);
-    await logExamEvent({ examId, studentId, type: "reappear_granted", detail: `Reappear granted (${minutes} min left)${reason ? ` - ${reason}` : ""}` });
-    return { id: inserted.id, remainingMinutes: minutes };
+    await logExamEvent({ examId, studentId, type: "reappear_granted", detail: `Reappear granted (${formatHms(seconds)} left)${reason ? ` - ${reason}` : ""}` });
+    return { id: inserted.id, remainingMinutes: minutes, remainingSeconds: seconds };
 }
 
 // A roll number that was selected on the login page but whose exam never actually started has no

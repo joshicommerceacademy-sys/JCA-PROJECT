@@ -3,7 +3,7 @@ import { LinkClosed, usePublicLinkStatus } from "@/components/student/LinkClosed
 import { Link, useNavigate } from "react-router-dom"
 import { ArrowLeft, ClipboardList } from "lucide-react"
 import { api } from "@/api/client"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 

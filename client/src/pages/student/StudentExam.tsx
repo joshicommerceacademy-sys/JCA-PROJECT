@@ -11,7 +11,11 @@ import { initServerClock, serverNow, syncServerClock } from "@/lib/serverClock"
 import { Button } from "@/components/ui/button"
 import { useBlockBack } from "@/hooks/useBlockBack"
 import { Card } from "@/components/ui/card"
-import { clearSelection } from "@/components/student/SelectionBanner"
+import { readSelection, saveSelection } from "@/components/student/SelectionBanner"
+import { useConnection } from "@/hooks/useConnection"
+import { setAfterLogoutPath } from "@/lib/afterLogout"
+import { toast } from "sonner"
+import { formatDuration } from "@/lib/formatDate"
 import { cn } from "@/lib/utils"
 import { ExamBrand } from "@/components/student/ExamBrand"
 import ExamCalculator from "@/components/student/ExamCalculator"
@@ -50,12 +54,7 @@ function isRetryable(error: unknown) {
   return error.response.status >= 500 || error.response.status === 429
 }
 
-function formatTime(seconds: number) {
-  const h = Math.floor(seconds / 3600)
-  const m = Math.floor((seconds % 3600) / 60)
-  const s = seconds % 60
-  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
-}
+const formatTime = formatDuration
 
 export default function StudentExam() {
   useBlockBack()
@@ -78,24 +77,33 @@ export default function StudentExam() {
   // True while the finished exam is held on this device waiting for the connection to come back.
   const [submitPending, setSubmitPending] = React.useState(false)
 
-  // After the Thank You message, send the candidate back to the Select Exam page.
-  React.useEffect(() => {
-    if (view !== "thankyou" || submitPending) return
-    const t = setTimeout(() => {
-      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {})
-      clearSelection()
-      logout()
-      navigate("/student/login", { replace: true })
-    }, 6000)
-    return () => clearTimeout(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view, submitPending])
+  // After the Thank You message, send the candidate back to the Roll Number Selection page of the same exam, ready for the
+  // next candidate (the exam and its logo stay selected; the previous roll number is forgotten).
+  const goToRollSelection = React.useCallback(() => {
+    // The button click is allowed to (re)enter fullscreen, so the next page is fullscreen as well.
+    if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {})
+    const examId = attemptRef.current?.exam.id ?? readSelection().examId
+    saveSelection({ rollNumber: undefined })
+    const target = examId ? `/student/login/roll?examId=${examId}` : "/student/login"
+    // Signing out empties the session, and the protected route would then send the candidate to the Select Exam page.
+    // Remember where to go, so the Roll Number Selection page wins.
+    setAfterLogoutPath(target)
+    logout()
+    navigate(target, { replace: true })
+  }, [logout, navigate])
+  // (No automatic redirect: the candidate stays on the Thank You page until they click the button.)
   const [result, setResult] = React.useState<AttemptResult | null>(null)
   const [showResumeScreen, setShowResumeScreen] = React.useState(false)
   const tabHideCount = React.useRef(0)
   const fullscreenExitCount = React.useRef(0)
   const submittingRef = React.useRef(false)
-  const [isOnline, setIsOnline] = React.useState(navigator.onLine)
+  // Connection: the red indicator in the header shows when the server cannot be reached; clicking it tries to reconnect.
+  const conn = useConnection()
+  const isOnline = conn.online
+  // While the connection is down the countdown is frozen (the server pauses the exam clock too, and adds the lost time back).
+  const timerFrozenRef = React.useRef(false)
+  const syncNowRef = React.useRef<() => void>(() => {})
+  const attemptRef = React.useRef<AttemptStart | null>(null)
   const [pendingIds, setPendingIds] = React.useState<Set<number>>(new Set())
   const answersRef = React.useRef<Record<number, string>>({})
   const pendingRef = React.useRef<Set<number>>(new Set())
@@ -117,7 +125,11 @@ export default function StudentExam() {
         // Answers this device recorded earlier (e.g. while offline) win over what the server has.
         const local = readLocal(data.attemptId)
         const merged = { ...(data.answers as unknown as Record<number, string>), ...(local?.answers || {}) }
-        const stillPending = new Set<number>((local?.pending || []).filter((id) => merged[id]))
+        const stillPending = new Set<number>(local?.pending || [])
+        // An answer cleared on this device that the server did not hear about yet stays cleared.
+        for (const id of local?.pending || []) {
+          if (!(local?.answers || {})[id]) delete merged[id]
+        }
         for (const [id, option] of Object.entries(merged)) {
           if ((data.answers as unknown as Record<number, string>)[Number(id)] !== option) stillPending.add(Number(id))
         }
@@ -138,6 +150,8 @@ export default function StudentExam() {
     answersRef.current = answers
   }, [answers])
 
+  React.useEffect(() => { attemptRef.current = attempt }, [attempt])
+
   // Mirror answers + queue to localStorage.
   React.useEffect(() => {
     if (!attempt) return
@@ -152,15 +166,14 @@ export default function StudentExam() {
   const flushPending = React.useCallback(async () => {
     if (flushingRef.current || pendingRef.current.size === 0) return
     flushingRef.current = true
-    const sent: Record<number, string> = {}
-    for (const id of pendingRef.current) {
-      if (answersRef.current[id]) sent[id] = answersRef.current[id]
-    }
+    // null = the answer was cleared on this device (Clear Response)
+    const sent: Record<number, string | null> = {}
+    for (const id of pendingRef.current) sent[id] = answersRef.current[id] ?? null
     try {
       await studentApi.syncAnswers(sent)
       // Only clear entries that were not changed again while the request was in flight.
       for (const [id, option] of Object.entries(sent)) {
-        if (answersRef.current[Number(id)] === option) pendingRef.current.delete(Number(id))
+        if ((answersRef.current[Number(id)] ?? null) === option) pendingRef.current.delete(Number(id))
       }
       setPendingIds(new Set(pendingRef.current))
     } catch {
@@ -170,21 +183,15 @@ export default function StudentExam() {
     }
   }, [])
 
+  // Offline: freeze the countdown. Back online: fetch the server's (paused-time-adjusted) deadline at once and push queued answers.
   React.useEffect(() => {
-    function handleOnline() {
-      setIsOnline(true)
-      flushPending()
+    if (!isOnline) {
+      timerFrozenRef.current = true
+      return
     }
-    function handleOffline() {
-      setIsOnline(false)
-    }
-    window.addEventListener("online", handleOnline)
-    window.addEventListener("offline", handleOffline)
-    return () => {
-      window.removeEventListener("online", handleOnline)
-      window.removeEventListener("offline", handleOffline)
-    }
-  }, [flushPending])
+    syncNowRef.current()
+    flushPending()
+  }, [isOnline, flushPending])
 
   React.useEffect(() => {
     if (pendingIds.size === 0) return
@@ -195,14 +202,21 @@ export default function StudentExam() {
   // Sends the final submit (with every answer held on this device). If the connection is down the
   // finished exam stays on this device and delivery is retried until it goes through - the exam is
   // complete for the candidate either way.
+  // Every answer on this device, plus null for the ones cleared here that the server has not been told about yet.
+  const answersWithClears = React.useCallback(() => {
+    const all: Record<number, string | null> = { ...answersRef.current }
+    for (const id of pendingRef.current) if (!answersRef.current[id]) all[id] = null
+    return all
+  }, [])
+
   const deliverSubmit = React.useCallback(async () => {
     if (deliveringRef.current) return
     deliveringRef.current = true
     try {
-      const data = await studentApi.submitAttempt(submitReasonRef.current, answersRef.current, submitQuestionRef.current || undefined)
+      const data = await studentApi.submitAttempt(submitReasonRef.current, answersWithClears(), submitQuestionRef.current || undefined)
       if (attemptIdRef.current) clearLocal(attemptIdRef.current)
       clearPendingSubmit()
-      if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {})
+      // (Stays in fullscreen: the Thank You page and the Roll Number Selection page after it are fullscreen too.)
       setResult(data)
       setSubmitPending(false)
       setView("thankyou")
@@ -217,7 +231,7 @@ export default function StudentExam() {
         savePendingSubmit({
           token: localStorage.getItem("jca_student_token") || "",
           reason: submitReasonRef.current,
-          answers: answersRef.current,
+          answers: answersWithClears(),
           attemptId: attemptIdRef.current,
         })
       }
@@ -256,6 +270,8 @@ export default function StudentExam() {
     if (!attempt) return
     const endsAt = new Date(attempt.endsAt).getTime()
     const tick = () => {
+      // Connection lost: the clock is paused (the server stops it as well), so nothing counts down and nothing auto-submits.
+      if (timerFrozenRef.current) return
       const secs = Math.max(0, Math.round((endsAt - serverNow()) / 1000))
       setRemaining(secs)
       setClockNow(serverNow())
@@ -280,8 +296,15 @@ export default function StudentExam() {
         setAttempt((prev) =>
           prev && Math.abs(new Date(prev.endsAt).getTime() - new Date(t.endsAt).getTime()) > 1000 ? { ...prev, endsAt: t.endsAt } : prev
         )
-      } catch { /* offline: the local countdown keeps running */ }
+        // The server answered: the connection is fine and the deadline is up to date, so the countdown may run again.
+        timerFrozenRef.current = false
+        conn.reportSuccess()
+      } catch {
+        // No answer: after two misses in a row the red indicator appears and the countdown freezes.
+        conn.reportFailure()
+      }
     }
+    syncNowRef.current = () => { if (!stopped) sync() }
     sync()
     const id = setInterval(sync, 5000)
     return () => { stopped = true; clearInterval(id) }
@@ -295,33 +318,7 @@ export default function StudentExam() {
     Promise.all([describeDevice(), getLocalIp()]).then(([device, localIp]) => studentApi.reportDevice(device, localIp)).catch(() => {})
   }, [attempt])
 
-  // Keeps the screen awake while the exam is on: phones and laptops would otherwise dim, lock or sleep after
-  // their idle time-out in the middle of a paper. Used only on this page and released when the exam ends.
-  // (Needs HTTPS; a browser or a power-saver mode may refuse it, in which case nothing changes.)
-  const hasAttempt = !!attempt
-  const examOver = view === "thankyou"
-  React.useEffect(() => {
-    if (!hasAttempt || examOver) return
-    let lock: WakeLockSentinel | null = null
-    let cancelled = false
-    async function acquire() {
-      try {
-        if (cancelled || document.visibilityState !== "visible" || !("wakeLock" in navigator)) return
-        lock = await navigator.wakeLock.request("screen")
-        lock.addEventListener("release", () => { lock = null })
-      } catch {
-        // not allowed right now (battery saver / unsupported) - the exam carries on normally
-      }
-    }
-    acquire()
-    const onVisible = () => { if (document.visibilityState === "visible" && !lock) acquire() }
-    document.addEventListener("visibilitychange", onVisible)
-    return () => {
-      cancelled = true
-      document.removeEventListener("visibilitychange", onVisible)
-      lock?.release().catch(() => {})
-    }
-  }, [hasAttempt, examOver])
+  // (The screen is kept awake by ProtectedStudentRoute for the whole signed-in session - see hooks/useKeepAwake.ts.)
 
   // Anti-cheat: tab switching. Offenses up to maxWarnings (Settings page, default 1): kick
   // the candidate to a dedicated full-screen "resume" interstitial they must click through
@@ -350,7 +347,7 @@ export default function StudentExam() {
   // "return to fullscreen" screen - no counts or warnings are shown.
   React.useEffect(() => {
     function handleFullscreenChange() {
-      if (!document.fullscreenElement && attempt && !submittingRef.current && !document.hidden && !showResumeScreen) {
+      if (!document.fullscreenElement && attempt && view !== "thankyou" && !submittingRef.current && !document.hidden && !showResumeScreen) {
         fullscreenExitCount.current += 1
         if (fullscreenExitCount.current <= maxWarnings) {
           studentApi.reportSecurityEvent("fullscreen_exit", currentQuestionRef.current || undefined)
@@ -362,7 +359,12 @@ export default function StudentExam() {
     }
     document.addEventListener("fullscreenchange", handleFullscreenChange)
     return () => document.removeEventListener("fullscreenchange", handleFullscreenChange)
-  }, [attempt, submit, showResumeScreen, maxWarnings])
+  }, [attempt, submit, showResumeScreen, maxWarnings, view])
+
+  // Thank You page: make sure it is fullscreen (a timed-out / forced submit may have left fullscreen; browsers may ask for a click first).
+  React.useEffect(() => {
+    if (view === "thankyou" && !document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {})
+  }, [view])
 
   function handleResumeFromTabSwitch() {
     setShowResumeScreen(false)
@@ -405,6 +407,39 @@ export default function StudentExam() {
       // periodic flush, the `online` event and the final submit all deliver it.
       markPending(questionId)
     })
+  }
+
+  // "Clear Response": the selected option of this question is removed, as if it had never been answered.
+  function clearAnswer(questionId: number) {
+    if (!answersRef.current[questionId]) return
+    const rest = { ...answersRef.current }
+    delete rest[questionId]
+    answersRef.current = rest
+    setAnswers((prev) => {
+      const next = { ...prev }
+      delete next[questionId]
+      return next
+    })
+    studentApi.clearAnswer(questionId).catch((error) => {
+      if (axios.isAxiosError(error) && error.response?.data?.code === "ATTEMPT_CLOSED") {
+        setView("thankyou")
+        return
+      }
+      // No connection: remembered on this device and delivered with the next sync / the final submit.
+      markPending(questionId)
+    })
+  }
+
+  // Click on the red indicator: try to reach the server right now.
+  async function handleReconnect() {
+    const ok = await conn.reconnect()
+    if (ok) {
+      toast.success("Connected again. Your timer is running.")
+      syncNowRef.current()
+      flushPending()
+    } else {
+      toast.error("Still no connection. Check your Wi-Fi / network cable and try again.")
+    }
   }
 
   function goTo(sectionIndex: number, questionIndex: number) {
@@ -535,7 +570,7 @@ export default function StudentExam() {
 
         {!submitPending && (
           <>
-            <Button onClick={() => { clearSelection(); logout(); navigate("/student/login", { replace: true }) }}>Done</Button>
+            <Button onClick={goToRollSelection}>Done</Button>
           </>
         )}
         </div>
@@ -608,10 +643,26 @@ export default function StudentExam() {
           )}
         </div>
         </div>
-        {!isOnline && <WifiOff className="size-5 shrink-0 text-destructive" aria-label="Offline" />}
+        {!isOnline && (
+          <button
+            type="button"
+            onClick={handleReconnect}
+            disabled={conn.reconnecting}
+            title="No connection - click to reconnect"
+            className="flex shrink-0 items-center gap-1.5 rounded-full bg-destructive px-3 py-1.5 text-xs font-semibold text-white shadow animate-pulse hover:opacity-90 disabled:animate-none"
+          >
+            {conn.reconnecting ? <RefreshCw className="size-4 animate-spin" /> : <WifiOff className="size-4" />}
+            {conn.reconnecting ? "Reconnecting…" : "Offline - click to reconnect"}
+          </button>
+        )}
       </header>
 
-      <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-3 pb-10 sm:flex-row sm:gap-4 sm:overflow-hidden sm:p-4 sm:pb-4">
+      {!isOnline && (
+        <div className="shrink-0 bg-destructive/10 px-4 py-2 text-center text-sm font-medium text-destructive">
+          Connection lost - your timer is paused and will continue with the same time left once you are back online. Click the red indicator above to reconnect.
+        </div>
+      )}
+      <div className={cn("flex flex-1 flex-col gap-3 overflow-y-auto p-3 pb-10 sm:flex-row sm:gap-4 sm:overflow-hidden sm:p-4 sm:pb-4", !isOnline && "pointer-events-none select-none opacity-50")}>
         <aside className="flex w-full shrink-0 flex-col sm:w-56 sm:overflow-y-auto sm:no-scrollbar lg:w-64">
           <Card className="flex flex-col p-3 sm:p-4">
             {sections.length > 1 && (
@@ -697,7 +748,10 @@ export default function StudentExam() {
             </div>
 
             <div className="mt-4 flex justify-between">
-              <Button disabled={isVeryFirst} onClick={goPrevious}>Previous</Button>
+              <div className="flex flex-wrap gap-2">
+                <Button disabled={isVeryFirst} onClick={goPrevious}>Previous</Button>
+                <Button onClick={() => clearAnswer(question.id)}>Clear Response</Button>
+              </div>
               {isVeryLast ? (
                 manualSubmitAllowed ? (
                   <Button onClick={() => setView("confirm")}>Done Exam</Button>

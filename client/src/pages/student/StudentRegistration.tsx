@@ -3,7 +3,7 @@ import { LinkClosed, usePublicLinkStatus } from "@/components/student/LinkClosed
 import { Link } from "react-router-dom"
 import { ArrowLeft, UserPlus } from "lucide-react"
 import { api } from "@/api/client"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 
 type Exam = { id: number; name: string }

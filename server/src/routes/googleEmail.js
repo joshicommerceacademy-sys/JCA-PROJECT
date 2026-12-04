@@ -1,7 +1,7 @@
 const express = require("express");
 const jwt = require("jsonwebtoken");
 const { requireAdmin } = require("../middleware/auth");
-const { sendMail, forgetAccessToken, getRefreshToken } = require("../utils/mailer");
+const { sendMail, forgetAccessToken, getRefreshToken, checkConnection } = require("../utils/mailer");
 const { query } = require("../db/pool");
 
 const router = express.Router();
@@ -31,23 +31,38 @@ function htmlPage(title, message, token) {
 }
 
 router.get("/status", requireAdmin, async (req, res) => {
-    const missing = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GMAIL_USER"].filter((key) => !process.env[key]);
-    const [row] = await query("SELECT gmail_refresh_token IS NOT NULL AS has_saved_token, gmail_connected_at, gmail_error, gmail_error_at FROM app_settings WHERE id = 1");
-    const hasToken = !!(await getRefreshToken());
-    res.json({
-        status: "success",
-        provider: "gmail_api",
-        configured: missing.length === 0 && hasToken,
-        // What still has to be set in Render before Connect Gmail can work (the Google client + redirect address).
-        missing: [...missing, ...(process.env.GOOGLE_REDIRECT_URI ? [] : ["GOOGLE_REDIRECT_URI"])],
-        sender: process.env.GMAIL_USER || null,
-        redirectUri: process.env.GOOGLE_REDIRECT_URI || null,
-        tokenSource: row?.has_saved_token ? "saved" : process.env.GOOGLE_REFRESH_TOKEN ? "environment" : null,
-        connectedAt: row?.gmail_connected_at || null,
-        needsReconnect: !!row?.gmail_error,
-        lastError: row?.gmail_error || null,
-        lastErrorAt: row?.gmail_error_at || null,
-    });
+    // Never cached: the page must always show the connection as it is right now.
+    res.set("Cache-Control", "no-store");
+    try {
+        const missing = ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GMAIL_USER"].filter((key) => !process.env[key]);
+        const [row] = await query("SELECT gmail_refresh_token IS NOT NULL AS has_saved_token, gmail_connected_at, gmail_error, gmail_error_at FROM app_settings WHERE id = 1");
+        const hasToken = !!(await getRefreshToken());
+        const configured = missing.length === 0 && hasToken;
+        // Is the saved permission actually accepted by Google right now? (An old error from the past must not keep
+        // showing "not connected" once emails work again.)
+        const live = configured ? await checkConnection() : null;
+        const needsReconnect = live ? live.reconnect : !!row?.gmail_error;
+        res.json({
+            status: "success",
+            provider: "gmail_api",
+            configured,
+            // true = Google accepted the saved permission just now; false = refused; null = could not be checked right now.
+            verified: live ? (live.ok ? true : live.reconnect ? false : null) : null,
+            verifyError: live && !live.ok && !live.reconnect ? live.error : null,
+            // What still has to be set in Render before Connect Gmail can work (the Google client + redirect address).
+            missing: [...missing, ...(process.env.GOOGLE_REDIRECT_URI ? [] : ["GOOGLE_REDIRECT_URI"])],
+            sender: process.env.GMAIL_USER || null,
+            redirectUri: process.env.GOOGLE_REDIRECT_URI || null,
+            tokenSource: row?.has_saved_token ? "saved" : process.env.GOOGLE_REFRESH_TOKEN ? "environment" : null,
+            connectedAt: row?.gmail_connected_at || null,
+            needsReconnect,
+            lastError: needsReconnect ? (live?.error || row?.gmail_error || null) : null,
+            lastErrorAt: needsReconnect ? row?.gmail_error_at || null : null,
+        });
+    } catch (error) {
+        console.error("Gmail status error:", error.message);
+        res.status(500).json({ status: "error", message: `Could not read the Gmail status: ${error.message}` });
+    }
 });
 
 router.post("/test", requireAdmin, async (req, res) => {

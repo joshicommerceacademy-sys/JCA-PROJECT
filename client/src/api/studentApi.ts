@@ -12,6 +12,7 @@ export interface StudentInstructions {
   totalQuestions: number
   resuming: boolean
   remainingMinutes: number | null
+  remainingSeconds: number | null
   answeredCount: number | null
 }
 
@@ -89,7 +90,7 @@ export interface LoginExam {
 }
 
 export const studentApi = {
-  timer: () => unwrap<{ endsAt: string; now: string; attemptStatus: string }>(api.get("/student/attempt/timer")),
+  timer: () => unwrap<{ endsAt: string; now: string; attemptStatus: string; pausedSeconds?: number }>(api.get("/student/attempt/timer")),
   loginExams: () => unwrap<LoginExam[]>(api.get("/student/login/exams")),
   loginCandidates: (examId?: string) =>
     unwrap<LoginCandidate[]>(api.get("/student/login/candidates", { params: examId ? { examId } : undefined })),
@@ -112,10 +113,13 @@ export const studentApi = {
   startAttempt: () => unwrap<AttemptStart>(api.post("/student/attempt/start")),
   saveAnswer: (questionId: number, selectedOption: string) =>
     api.put("/student/attempt/answer", { questionId, selectedOption }),
+  // "Clear Response": removes the saved answer of one question.
+  clearAnswer: (questionId: number) => api.delete(`/student/attempt/answer/${questionId}`),
   // Pushes answers that were recorded while the connection was down.
-  syncAnswers: (answers: Record<number, string>) => api.put("/student/attempt/answers", { answers }),
+  // A null value clears that question's answer (Clear Response).
+  syncAnswers: (answers: Record<number, string | null>) => api.put("/student/attempt/answers", { answers }),
   // Every answer held on the device goes in with the submit, so nothing recorded offline is lost.
-  submitAttempt: (reason: string, answers?: Record<number, string>, questionNumber?: number) =>
+  submitAttempt: (reason: string, answers?: Record<number, string | null>, questionNumber?: number) =>
     unwrap<AttemptResult>(api.post("/student/attempt/submit", { reason, answers, questionNumber })),
   // Selecting + submitting a roll number claims it; throws a 409 (ROLL_ALREADY_SELECTED) if taken.
   claimRoll: (examId: string, rollNumber: string, sessionId: string) =>

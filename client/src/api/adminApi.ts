@@ -2,7 +2,7 @@ import { api } from "./client"
 import type {
   Centre, Standard, Exam, Student, QuestionBank, Question, ExamResult, HallTicket, DashboardStats,
   AttendanceRow, ReappearRequest, ReappearEligibleCandidate, MonitorData, ExamAnalytics, BatchAnalytics,
-  AppSettings, CentreLab, RegisteredExam, ResultEditData, AttendanceDetails, AdminNotification, GmailStatus,
+  AppSettings, CentreLab, RegisteredExam, ResultEditData, AttendanceDetails, AdminNotification, GmailStatus, RegistrationRecord,
 } from "./types"
 
 const unwrap = <T,>(promise: Promise<{ data: { data: T } }>) => promise.then((res) => res.data.data)
@@ -122,6 +122,14 @@ export const adminApi = {
       ),
   },
 
+  // Reports > Registration: the permanent register of candidates (registration number, name, Gmail ID, mobile, date of birth)
+  registrations: {
+    list: (q?: string) => unwrap<RegistrationRecord[]>(api.get("/admin/registrations", { params: q ? { q } : undefined })),
+    linkToExam: (id: number, body: { registeredExamId: number; centreId?: number; rollNumber?: string }) =>
+      unwrap<{ studentId: number; applicationId: string; registeredExamId: number }>(api.post(`/admin/registrations/${id}/link-exam`, body)),
+    resendEmail: (id: number) => api.post(`/admin/registrations/${id}/resend-email`),
+  },
+
   registeredExams: {
     list: () => unwrap<RegisteredExam[]>(api.get("/admin/registered-exams")),
     create: (name: string, flags?: { registrationNumber?: boolean; rollNumber?: boolean }) =>
@@ -195,7 +203,7 @@ export const adminApi = {
     get: (examId: string) => unwrap<MonitorData>(api.get("/admin/monitor", { params: { examId } })),
     restart: (studentId: number) => api.post("/admin/monitor/restart", { studentId }),
     // Re-opens an exam that was auto-submitted by a security flag, where it ended.
-    restartFlagged: (studentId: number) => unwrap<{ remainingMinutes: number }>(api.post("/admin/monitor/restart-flagged", { studentId })),
+    restartFlagged: (studentId: number) => unwrap<{ remainingMinutes: number; remainingSeconds?: number }>(api.post("/admin/monitor/restart-flagged", { studentId })),
     deskReport: () =>
       unwrap<{
         exams: {
@@ -228,7 +236,7 @@ export const adminApi = {
     eligible: (examId: string) =>
       unwrap<ReappearEligibleCandidate[]>(api.get("/admin/reappear/eligible", { params: { examId } })),
     create: (body: { studentId: number; examId: number; reason?: string }) =>
-      unwrap<{ id: number; remainingMinutes: number }>(api.post("/admin/reappear", body)),
+      unwrap<{ id: number; remainingMinutes: number; remainingSeconds?: number }>(api.post("/admin/reappear", body)),
     createBatch: (body: { examId: number; reason?: string }) =>
       unwrap<{ grantedCount: number; skippedCount: number; granted: { id: number; studentId: number; remainingMinutes: number }[] }>(api.post("/admin/reappear/batch", body)),
     remove: (id: number) => api.delete(`/admin/reappear/${id}`),

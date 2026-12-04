@@ -1,3 +1,4 @@
+import { formatDate } from "@/lib/formatDate"
 import * as React from "react"
 import { CalendarDays, Clock3 } from "lucide-react"
 
@@ -11,7 +12,7 @@ export function useNow(ms = 1000) {
   return now
 }
 
-export const formatClockDate = (d: Date) => d.toLocaleDateString("en-GB", { weekday: "short", day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })
+export const formatClockDate = (d: Date) => formatDate(d)
 export const formatClockTime = (d: Date) => d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: true, timeZone: "Asia/Kolkata" })
 
 // Today's date and the live time, for the Dashboard.

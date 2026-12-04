@@ -1,10 +1,11 @@
 import * as React from "react"
 import { LinkClosed, usePublicLinkStatus } from "@/components/student/LinkClosed"
 import { Link, useNavigate, useParams } from "react-router-dom"
-import { ArrowLeft, UserPlus } from "lucide-react"
+import { ArrowLeft, UserPlus, BadgeCheck } from "lucide-react"
+import { formatDate } from "@/lib/formatDate"
 import { toast } from "sonner"
 import { api, getErrorMessage } from "@/api/client"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -12,10 +13,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 
 type Exam = { id: number; name: string; registration_number_required: boolean; roll_number_field: boolean }
 type Centre = { id: number; name: string; city: string | null }
-type Found = {
-  fullName: string; email: string; phone: string; dob: string; gender: string; address: string; centreId: number | null
-  photoUrl: string | null; signatureUrl: string | null; rollNumber: string; alreadyApplied: boolean
-}
+// A saved registration number answers with these four details only (nothing else about the candidate leaves the server).
+type Found = { registrationNumber: string; fullName: string; email: string; phone: string; dob: string; alreadyApplied: boolean }
 const emptyForm = { fullName: "", email: "", phone: "", dob: "", gender: "", address: "", centreId: "", registrationNumber: "", rollNumber: "" }
 
 // One exam's registration form. If the exam asks for a Registration number and the candidate types one that is
@@ -35,6 +34,9 @@ export default function StudentRegistrationForm() {
   const [looking, setLooking] = React.useState(false)
   // First-time candidate: no registration number yet, so the system issues one and emails it.
   const [isNew, setIsNew] = React.useState(false)
+  // Is the typed mobile number / Gmail ID already registered (under a registration number)? Checked as they type.
+  const [contactTaken, setContactTaken] = React.useState<null | "phone" | "email">(null)
+  const [resending, setResending] = React.useState(false)
 
   React.useEffect(() => {
     api.get("/public/centres").then((r) => setCentres(r.data.data || [])).catch(() => setCentres([]))
@@ -52,12 +54,7 @@ export default function StudentRegistrationForm() {
         const data = r.data.data as Found | null
         setFound(data)
         if (data) {
-          setForm((f) => ({
-            ...f,
-            fullName: data.fullName || f.fullName, email: data.email || f.email, phone: data.phone || f.phone, dob: data.dob || f.dob,
-            gender: data.gender || f.gender, address: data.address || f.address, centreId: data.centreId ? String(data.centreId) : f.centreId,
-            rollNumber: data.rollNumber || f.rollNumber,
-          }))
+          setForm((f) => ({ ...f, fullName: data.fullName, email: data.email, phone: data.phone, dob: data.dob }))
         }
       } catch (err) {
         setFound(null)
@@ -68,6 +65,36 @@ export default function StudentRegistrationForm() {
     }, 600)
     return () => clearTimeout(timer)
   }, [form.registrationNumber, exam, isNew])
+
+  // First-time candidates (no saved number): warn as soon as the mobile number or Gmail ID is already registered.
+  React.useEffect(() => {
+    setContactTaken(null)
+    if (!exam?.registration_number_required || found) return
+    const phoneDigits = form.phone.replace(/\D/g, "")
+    const email = form.email.trim()
+    if (phoneDigits.length < 10 && !/^\S+@\S+\.\S+$/.test(email)) return
+    const timer = setTimeout(async () => {
+      try {
+        const r = await api.post("/public/registration-check", {
+          email: /^\S+@\S+\.\S+$/.test(email) ? email : "", phone: phoneDigits.length >= 10 ? form.phone : "", registrationNumber: form.registrationNumber.trim(),
+        })
+        setContactTaken(r.data.data.registered ? r.data.data.field : null)
+      } catch { setContactTaken(null) }
+    }, 600)
+    return () => clearTimeout(timer)
+  }, [form.phone, form.email, form.registrationNumber, exam, found])
+
+  async function resendNumber() {
+    setResending(true)
+    try {
+      const r = await api.post("/public/registration-number/resend", { email: form.email, phone: form.phone })
+      toast.success(r.data.message)
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    } finally {
+      setResending(false)
+    }
+  }
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -81,7 +108,12 @@ export default function StudentRegistrationForm() {
     if (signature) fd.append("signature", signature)
     try {
       const r = await api.post("/public/registration", fd)
-      navigate("/student/track", { state: { applicationId: r.data.data.application_id as string, justRegistered: true } })
+      navigate("/student/track", {
+        state: {
+          applicationId: r.data.data.application_id as string, justRegistered: true,
+          registrationNumber: (r.data.data.registration_number as string | null) || undefined, newRegistration: !!r.data.data.new_registration,
+        },
+      })
     } catch (err) {
       toast.error(getErrorMessage(err))
     } finally {
@@ -137,7 +169,7 @@ export default function StudentRegistrationForm() {
                     {!isNew && looking && <p className="text-xs text-muted-foreground">Looking up your details…</p>}
                     {!isNew && !looking && found && !found.alreadyApplied && <p className="text-xs text-green-600">Your saved details were found and filled in below. Check them and submit.</p>}
                     {!isNew && !looking && found?.alreadyApplied && <p className="text-xs text-destructive">This registration number has already applied for this exam.</p>}
-                    {!isNew && !looking && !found && form.registrationNumber.trim().length >= 3 && <p className="text-xs text-muted-foreground">New registration number: it will be saved with this registration.</p>}
+                    {!isNew && !looking && !found && form.registrationNumber.trim().length >= 3 && <p className="text-xs text-muted-foreground">This registration number is not saved yet: fill in your details below and it will be saved with them.</p>}
                   </div>
                 )}
                 {exam.roll_number_field && (
@@ -145,15 +177,32 @@ export default function StudentRegistrationForm() {
                 )}
 
                 {found && (
-                  <div className="flex flex-wrap items-end gap-4 rounded-lg border bg-muted/30 p-3 sm:col-span-2">
-                    {found.photoUrl && <img src={found.photoUrl} alt="Saved photo" className="h-24 w-auto max-w-20 rounded border object-cover" />}
-                    {found.signatureUrl && <img src={found.signatureUrl} alt="Saved signature" className="h-12 w-auto max-w-36 rounded border bg-white object-fill" />}
+                  <div className="grid grid-cols-1 gap-3 rounded-lg border bg-muted/30 p-4 text-sm sm:col-span-2 sm:grid-cols-2">
+                    <p className="flex items-center gap-2 font-semibold sm:col-span-2"><BadgeCheck className="size-4 text-green-600" /> Registered candidate</p>
+                    <div><p className="text-xs text-muted-foreground">Name</p><p className="font-medium">{found.fullName}</p></div>
+                    <div><p className="text-xs text-muted-foreground">Mobile number</p><p className="font-medium">{found.phone}</p></div>
+                    <div><p className="text-xs text-muted-foreground">Gmail ID</p><p className="break-all font-medium">{found.email}</p></div>
+                    <div><p className="text-xs text-muted-foreground">Date of birth</p><p className="font-medium">{formatDate(found.dob)}</p></div>
                   </div>
                 )}
 
+                {!found && (<>
                 <div className="flex flex-col gap-1.5 sm:col-span-2"><Label>Full Name *</Label><Input value={form.fullName} onChange={set("fullName")} required /></div>
-                <div className="flex flex-col gap-1.5"><Label>Email *</Label><Input type="email" value={form.email} onChange={set("email")} required /></div>
-                <div className="flex flex-col gap-1.5"><Label>Phone Number *</Label><Input type="tel" value={form.phone} onChange={set("phone")} required /></div>
+                <div className="flex flex-col gap-1.5"><Label>Gmail ID *</Label><Input type="email" value={form.email} onChange={set("email")} required /></div>
+                <div className="flex flex-col gap-1.5"><Label>Mobile Number *</Label><Input type="tel" value={form.phone} onChange={set("phone")} required /></div>
+                {contactTaken && exam.registration_number_required && (
+                  <div className="flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive sm:col-span-2">
+                    <p className="font-medium">
+                      This {contactTaken === "phone" ? "mobile number" : "Gmail ID"} is already registered. Type your registration number above to continue
+                      {" "}- you do not need to register again.
+                    </p>
+                    <div>
+                      <Button type="button" size="sm" variant="outline" disabled={resending} onClick={resendNumber}>
+                        {resending ? "Sending…" : "Email me my registration number"}
+                      </Button>
+                    </div>
+                  </div>
+                )}
                 <div className="flex flex-col gap-1.5"><Label>Date of Birth *</Label><Input type="date" value={form.dob} onChange={set("dob")} required /></div>
                 <div className="flex flex-col gap-1.5">
                   <Label>Gender</Label>
@@ -163,6 +212,7 @@ export default function StudentRegistrationForm() {
                   </Select>
                 </div>
                 <div className="flex flex-col gap-1.5 sm:col-span-2"><Label>Address</Label><Input value={form.address} onChange={set("address")} /></div>
+                </>)}
                 <div className="flex flex-col gap-1.5 sm:col-span-2">
                   <Label>Preferred Centre *</Label>
                   <Select value={form.centreId} onValueChange={(v) => setForm({ ...form, centreId: v })}>
@@ -170,10 +220,12 @@ export default function StudentRegistrationForm() {
                     <SelectContent>{centres.map((c) => <SelectItem key={c.id} value={String(c.id)}>{c.name}{c.city ? ` — ${c.city}` : ""}</SelectItem>)}</SelectContent>
                   </Select>
                 </div>
+                {!found && (<>
                 <div className="flex flex-col gap-1.5"><Label>Photo (JPG/PNG/WEBP, max 5 MB)</Label><Input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setPhoto(e.target.files?.[0] || null)} /></div>
                 <div className="flex flex-col gap-1.5"><Label>Signature (JPG/PNG/WEBP, max 5 MB)</Label><Input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setSignature(e.target.files?.[0] || null)} /></div>
+                </>)}
                 <div className="sm:col-span-2">
-                  <Button className="w-full" type="submit" disabled={submitting || !form.centreId || !!found?.alreadyApplied}>
+                  <Button className="w-full" type="submit" disabled={submitting || !form.centreId || !!found?.alreadyApplied || (!!contactTaken && exam.registration_number_required)}>
                     {submitting ? "Submitting..." : "Submit Registration"}
                   </Button>
                 </div>
