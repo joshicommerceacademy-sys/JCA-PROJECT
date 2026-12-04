@@ -8,12 +8,15 @@ export function useConnection() {
   const [online, setOnline] = React.useState(typeof navigator === "undefined" ? true : navigator.onLine)
   const [reconnecting, setReconnecting] = React.useState(false)
   const failures = React.useRef(0)
+  // Once the connection is marked lost it stays that way until the candidate clicks the red indicator (reconnect()).
+  // Nothing reconnects by itself - background successes / the browser's "online" event no longer flip it back.
+  const lostRef = React.useRef(false)
 
-  const reportSuccess = React.useCallback(() => { failures.current = 0; setOnline(true) }, [])
+  const reportSuccess = React.useCallback(() => { failures.current = 0; if (!lostRef.current) setOnline(true) }, [])
   const reportFailure = React.useCallback(() => {
     failures.current += 1
     // two failed reports in a row (about 10 seconds) = the connection is really gone
-    if (failures.current >= 2 || !navigator.onLine) setOnline(false)
+    if (failures.current >= 2 || !navigator.onLine) { lostRef.current = true; setOnline(false) }
   }, [])
 
   // Tries to reach the server right now. Returns true when it answered.
@@ -21,9 +24,12 @@ export function useConnection() {
     setReconnecting(true)
     try {
       await axios.get("/api/health", { timeout: 8000, params: { t: Date.now() } })
-      reportSuccess()
+      failures.current = 0
+      lostRef.current = false
+      setOnline(true)
       return true
     } catch {
+      lostRef.current = true
       setOnline(false)
       return false
     } finally {
@@ -31,20 +37,12 @@ export function useConnection() {
     }
   }, [reportSuccess])
 
+  // Only the browser's "offline" event is listened to. There is no automatic reconnect: the candidate clicks the red indicator.
   React.useEffect(() => {
-    const on = () => { reconnect() }
-    const off = () => setOnline(false)
-    window.addEventListener("online", on)
+    const off = () => { lostRef.current = true; setOnline(false) }
     window.addEventListener("offline", off)
-    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", off) }
-  }, [reconnect])
-
-  // While offline, keep trying quietly every 5 seconds.
-  React.useEffect(() => {
-    if (online) return
-    const id = setInterval(() => { reconnect() }, 5000)
-    return () => clearInterval(id)
-  }, [online, reconnect])
+    return () => window.removeEventListener("offline", off)
+  }, [])
 
   return { online, reconnecting, reconnect, reportSuccess, reportFailure }
 }

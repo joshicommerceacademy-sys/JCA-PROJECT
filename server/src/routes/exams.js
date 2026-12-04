@@ -489,6 +489,8 @@ router.post(
             );
             await client.query("COMMIT");
             progress.state = "done";
+            progress.completedAt = questionsPullCompletedAt;
+            progress.durationMs = questionsPullDurationMs;
             setTimeout(() => pullProgress.delete(exam.id), 5 * 60 * 1000).unref();
             await logExamEvent({ examId: exam.id, type: "question_bank_pulled",
                 detail: `Question bank pulled: started ${questionsPullStartedAt.toISOString()}, completed ${questionsPullCompletedAt.toISOString()}, duration ${(questionsPullDurationMs / 60000).toFixed(2)} minutes` });
@@ -589,6 +591,11 @@ router.post(
         for (const attempt of running) {
             await submitAttempt(attempt, exam, "admin_stop");
         }
+        // The result pull is never reported as shorter than 5 seconds (the admin sees "processing" for at least that long),
+        // so the time taken stored and shown includes that minimum.
+        const MIN_RESULT_PULL_MS = 5000;
+        const pullSoFar = Date.now() - resultsPullStartedMs;
+        if (pullSoFar < MIN_RESULT_PULL_MS) await new Promise((resolve) => setTimeout(resolve, MIN_RESULT_PULL_MS - pullSoFar));
         const resultsPullCompletedAt = new Date();
         const resultsPullDurationMs = Date.now() - resultsPullStartedMs;
         await query(

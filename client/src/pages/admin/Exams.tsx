@@ -6,7 +6,7 @@ import { useNavigate } from "react-router-dom"
 import { ArrowLeft, Plus, Trash2, CalendarClock, Download, PlayCircle, Copy, Pencil, Library, ScrollText } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
 import { getErrorMessage } from "@/api/client"
-import { formatDate, formatDateTime, formatDurationMinutes } from "@/lib/formatDate"
+import { formatDate, formatDateTime, formatDateTimeWithSeconds, formatDurationMinutes, formatDurationMsWithSeconds } from "@/lib/formatDate"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -721,6 +721,13 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
                       )
                     })}
                   </ul>
+                  {pull.state === "done" && (
+                    <div className="mt-3 border-t pt-2">
+                      <p><span className="text-muted-foreground">Start:</span> {pull.startedAt ? formatDateTimeWithSeconds(pull.startedAt) : "—"}</p>
+                      <p><span className="text-muted-foreground">End:</span> {pull.completedAt ? formatDateTimeWithSeconds(pull.completedAt) : "—"}</p>
+                      <p><span className="text-muted-foreground">Time taken:</span> {pull.durationMs != null ? formatDurationMsWithSeconds(pull.durationMs) : "—"}</p>
+                    </div>
+                  )}
                 </div>
               )
             })()}

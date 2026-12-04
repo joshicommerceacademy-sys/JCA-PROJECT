@@ -159,7 +159,7 @@ export const adminApi = {
     stop: (id: number, password: string) => api.post(`/admin/exams/${id}/stop`, { password }),
     setSections: (id: number, sections: Record<string, unknown>[]) => api.post(`/admin/exams/${id}/sections`, { sections }),
     pullProgress: (id: number) =>
-      unwrap<{ state: "idle" | "running" | "done" | "failed"; startedAt?: string; sections: { ordinal: number; status: "pending" | "running" | "done"; bankId: number; questionCount: number; pulled: number }[] }>(
+      unwrap<{ state: "idle" | "running" | "done" | "failed"; startedAt?: string; completedAt?: string; durationMs?: number; sections: { ordinal: number; status: "pending" | "running" | "done"; bankId: number; questionCount: number; pulled: number }[] }>(
         api.get(`/admin/exams/${id}/pull-progress`)
       ),
     uploadLogo: (id: number, file: File) => {

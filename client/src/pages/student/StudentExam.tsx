@@ -72,6 +72,8 @@ export default function StudentExam() {
   const [positions, setPositions] = React.useState<number[]>([])
   const [remaining, setRemaining] = React.useState(0)
   const [clockNow, setClockNow] = React.useState(Date.now())
+  // False until the countdown has ticked once, so "Done Exam" can never show before the timer is running.
+  const [timerReady, setTimerReady] = React.useState(false)
   const [submitting, setSubmitting] = React.useState(false)
   const [view, setView] = React.useState<"exam" | "confirm" | "thankyou">("exam")
   // True while the finished exam is held on this device waiting for the connection to come back.
@@ -101,7 +103,9 @@ export default function StudentExam() {
   const conn = useConnection()
   const isOnline = conn.online
   // While the connection is down the countdown is frozen (the server pauses the exam clock too, and adds the lost time back).
-  const timerFrozenRef = React.useRef(false)
+  const isOnlineRef = React.useRef(true)
+  isOnlineRef.current = isOnline
+  const manualSync = React.useRef(false)
   const syncNowRef = React.useRef<() => void>(() => {})
   const attemptRef = React.useRef<AttemptStart | null>(null)
   const [pendingIds, setPendingIds] = React.useState<Set<number>>(new Set())
@@ -183,21 +187,19 @@ export default function StudentExam() {
     }
   }, [])
 
-  // Offline: freeze the countdown. Back online: fetch the server's (paused-time-adjusted) deadline at once and push queued answers.
+  // Offline: the exam keeps running (answers are saved on this device). Back online (after the click): fetch the server's deadline and push queued answers.
   React.useEffect(() => {
-    if (!isOnline) {
-      timerFrozenRef.current = true
-      return
-    }
+    if (!isOnline) return
     syncNowRef.current()
     flushPending()
   }, [isOnline, flushPending])
 
   React.useEffect(() => {
-    if (pendingIds.size === 0) return
+    // Queued answers are pushed only while connected; after an outage they go out when the candidate clicks the red indicator.
+    if (pendingIds.size === 0 || !isOnline) return
     const interval = setInterval(flushPending, 5000)
     return () => clearInterval(interval)
-  }, [pendingIds.size, flushPending])
+  }, [pendingIds.size, flushPending, isOnline])
 
   // Sends the final submit (with every answer held on this device). If the connection is down the
   // finished exam stays on this device and delivery is retried until it goes through - the exam is
@@ -263,17 +265,19 @@ export default function StudentExam() {
   }, [submitPending, deliverSubmit])
 
   const submitDelayMs = Math.max(0, Number(attempt?.exam.submitButtonAfterMinutes || 0)) * 60_000
-  const manualSubmitAllowed = !!attempt && clockNow >= (new Date(attempt.startedAt).getTime() + submitDelayMs)
+  // Done Exam appears only after the set time has really been used: duration - time left (the countdown starts at the full
+  // duration; time added back after an interruption does not count as used).
+  const usedMs = attempt ? attempt.exam.durationMinutes * 60_000 - remaining * 1000 : 0
+  const manualSubmitAllowed = !!attempt && timerReady && (submitDelayMs <= 0 || usedMs >= submitDelayMs || remaining <= 0)
 
   // Timer
   React.useEffect(() => {
     if (!attempt) return
     const endsAt = new Date(attempt.endsAt).getTime()
     const tick = () => {
-      // Connection lost: the clock is paused (the server stops it as well), so nothing counts down and nothing auto-submits.
-      if (timerFrozenRef.current) return
       const secs = Math.max(0, Math.round((endsAt - serverNow()) / 1000))
       setRemaining(secs)
+      setTimerReady(true)
       setClockNow(serverNow())
       if (secs <= 0) submit("timeout")
     }
@@ -288,6 +292,9 @@ export default function StudentExam() {
     if (!attempt) return
     let stopped = false
     const sync = async () => {
+      // Offline: no background attempts - only the click on the red indicator reconnects.
+      if (!isOnlineRef.current && !manualSync.current) return
+      manualSync.current = false
       const sentAt = Date.now()
       try {
         const t = await studentApi.timer()
@@ -296,15 +303,13 @@ export default function StudentExam() {
         setAttempt((prev) =>
           prev && Math.abs(new Date(prev.endsAt).getTime() - new Date(t.endsAt).getTime()) > 1000 ? { ...prev, endsAt: t.endsAt } : prev
         )
-        // The server answered: the connection is fine and the deadline is up to date, so the countdown may run again.
-        timerFrozenRef.current = false
         conn.reportSuccess()
       } catch {
         // No answer: after two misses in a row the red indicator appears and the countdown freezes.
         conn.reportFailure()
       }
     }
-    syncNowRef.current = () => { if (!stopped) sync() }
+    syncNowRef.current = () => { if (!stopped) { manualSync.current = true; sync() } }
     sync()
     const id = setInterval(sync, 5000)
     return () => { stopped = true; clearInterval(id) }
@@ -434,7 +439,7 @@ export default function StudentExam() {
   async function handleReconnect() {
     const ok = await conn.reconnect()
     if (ok) {
-      toast.success("Connected again. Your timer is running.")
+      toast.success("Connected again. Your saved answers are synced.")
       syncNowRef.current()
       flushPending()
     } else {
@@ -659,10 +664,10 @@ export default function StudentExam() {
 
       {!isOnline && (
         <div className="shrink-0 bg-destructive/10 px-4 py-2 text-center text-sm font-medium text-destructive">
-          Connection lost - your timer is paused and will continue with the same time left once you are back online. Click the red indicator above to reconnect.
+          Connection lost - your exam is NOT stopped. Keep answering; every answer is saved on this computer. When the network is back, click the red indicator above to reconnect and send your answers.
         </div>
       )}
-      <div className={cn("flex flex-1 flex-col gap-3 overflow-y-auto p-3 pb-10 sm:flex-row sm:gap-4 sm:overflow-hidden sm:p-4 sm:pb-4", !isOnline && "pointer-events-none select-none opacity-50")}>
+      <div className={cn("flex flex-1 flex-col gap-3 overflow-y-auto p-3 pb-10 sm:flex-row sm:gap-4 sm:overflow-hidden sm:p-4 sm:pb-4")}>
         <aside className="flex w-full shrink-0 flex-col sm:w-56 sm:overflow-y-auto sm:no-scrollbar lg:w-64">
           <Card className="flex flex-col p-3 sm:p-4">
             {sections.length > 1 && (

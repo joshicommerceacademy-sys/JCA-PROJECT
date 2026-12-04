@@ -3,7 +3,7 @@ import { useNavigate, useParams } from "react-router-dom"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { OctagonX, CheckCircle2 } from "lucide-react"
-import { formatDateTimeWithSeconds, formatDurationMs, formatExamSchedule } from "@/lib/formatDate"
+import { formatDateTimeWithSeconds, formatDurationMsWithSeconds, formatExamSchedule } from "@/lib/formatDate"
 import { adminApi } from "@/api/adminApi"
 import { getErrorMessage } from "@/api/client"
 import { Button } from "@/components/ui/button"
@@ -73,13 +73,13 @@ export default function StopExam() {
             <p className="mb-2 font-semibold">Question bank pull</p>
             <p><span className="text-muted-foreground">Start:</span> {processInfo?.questionsPullStartedAt ? formatDateTimeWithSeconds(processInfo.questionsPullStartedAt) : "—"}</p>
             <p><span className="text-muted-foreground">End:</span> {processInfo?.questionsPullCompletedAt ? formatDateTimeWithSeconds(processInfo.questionsPullCompletedAt) : "—"}</p>
-            <p><span className="text-muted-foreground">Time taken:</span> {processInfo?.questionsPullDurationMs != null ? formatDurationMs(Number(processInfo.questionsPullDurationMs)) : "—"}</p>
+            <p><span className="text-muted-foreground">Time taken:</span> {processInfo?.questionsPullDurationMs != null ? formatDurationMsWithSeconds(Number(processInfo.questionsPullDurationMs)) : "—"}</p>
             <div className="my-3 border-t" />
             <p className="mb-2 font-semibold">Result pull</p>
             {resultReady ? (<>
               <p><span className="text-muted-foreground">Start:</span> {processInfo?.resultsPullStartedAt ? formatDateTimeWithSeconds(processInfo.resultsPullStartedAt) : "—"}</p>
               <p><span className="text-muted-foreground">End:</span> {processInfo?.resultsPullCompletedAt ? formatDateTimeWithSeconds(processInfo.resultsPullCompletedAt) : "—"}</p>
-              <p><span className="text-muted-foreground">Time taken:</span> {processInfo?.resultsPullDurationMs != null ? formatDurationMs(Number(processInfo.resultsPullDurationMs)) : "—"}</p>
+              <p><span className="text-muted-foreground">Time taken:</span> {processInfo?.resultsPullDurationMs != null ? formatDurationMsWithSeconds(Number(processInfo.resultsPullDurationMs)) : "—"}</p>
               <div className="my-3 border-t" />
               <p><span className="text-muted-foreground">Questions used (all students):</span> <span className="font-semibold">{processInfo?.questionsUsedTotal ?? "—"}</span></p>
             </>) : (
