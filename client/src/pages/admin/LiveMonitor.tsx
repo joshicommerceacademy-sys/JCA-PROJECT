@@ -30,8 +30,9 @@ function formatDuration(ms: number) {
   return formatHms(Math.max(0, Math.floor(ms / 1000)))
 }
 
-// A running exam whose device has gone silent (power cut, closed lid, lost internet) has a PAUSED clock - the server adds the
-// silent time back when the candidate returns. After 2 hours of silence the attempt counts as abandoned (needs reappear).
+// A running exam whose device has gone silent (lost internet, power cut...) is OFFLINE: its clock keeps running in real time
+// (the offline time is never added back) and its answers are held on the device until it reconnects. After 2 hours of silence
+// the attempt counts as abandoned (needs reappear).
 const INTERRUPTED_AFTER_MS = 30_000
 const ABANDONED_AFTER_MS = 120 * 60_000
 function isInterrupted(c: MonitorCandidate, now: number) {
@@ -351,8 +352,8 @@ export default function LiveMonitor() {
                     </TableCell>
                     <TableCell className="font-mono text-xs">
                       {status === "in_progress" && isInterrupted(c, now) && c.ends_at && c.attempt_last_seen_at
-                        // Interrupted: the clock is paused at the time that was left when the device went silent.
-                        ? <span className="text-amber-600">{formatDuration(new Date(c.ends_at).getTime() - new Date(c.attempt_last_seen_at).getTime())} · paused</span>
+                        // Offline: the clock keeps running (real time left), flagged as offline.
+                        ? <span className="text-amber-600">{formatDuration(new Date(c.ends_at).getTime() - now)} · offline</span>
                         : status === "in_progress" && remainingMs !== null
                         ? formatDuration(remainingMs)
                         : status === "stopped" && (c.force_stopped_at || c.has_reappear)
@@ -383,7 +384,7 @@ export default function LiveMonitor() {
                         c.internet_on ? (
                           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-green-600"><span className="size-2.5 rounded-full bg-green-500 shadow-[0_0_0_3px_rgba(34,197,94,0.25)]" />Active</span>
                         ) : (
-                          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-600"><span className="size-2.5 rounded-full bg-red-500 shadow-[0_0_0_3px_rgba(239,68,68,0.25)]" />Deactive</span>
+                          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-red-600"><span className="size-2.5 rounded-full bg-red-500 shadow-[0_0_0_3px_rgba(239,68,68,0.25)]" />Deactive{c.attempt_last_seen_at ? ` · offline ${formatHms(Math.max(0, Math.floor((now - new Date(c.attempt_last_seen_at).getTime()) / 1000)))}` : ""}</span>
                         )
                       ) : "—"}
                     </TableCell>

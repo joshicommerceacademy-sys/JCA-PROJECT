@@ -534,11 +534,8 @@ export default function StudentExam() {
           <>
             <h1 className="text-2xl font-semibold">Exam Completed</h1>
             <p className="max-w-sm text-muted-foreground">
-              Your answers are saved on this computer and are being sent to the server. Please keep this window open
-              until the connection is back - your result is generated as soon as they arrive.
-            </p>
-            <p className="flex items-center gap-2 text-sm text-muted-foreground">
-              <RefreshCw className="size-4 animate-spin" /> Waiting for connection...
+              Your exam is submitted on this computer. There is no network right now - your answers are saved here and are
+              sent to the server automatically as soon as the network is available (you can continue with Done).
             </p>
           </>
         ) : (
@@ -573,11 +570,7 @@ export default function StudentExam() {
           </Card>
         )}
 
-        {!submitPending && (
-          <>
-            <Button onClick={goToRollSelection}>Done</Button>
-          </>
-        )}
+        <Button onClick={goToRollSelection}>Done</Button>
         </div>
       </div>
     )
@@ -662,11 +655,6 @@ export default function StudentExam() {
         )}
       </header>
 
-      {!isOnline && (
-        <div className="shrink-0 bg-destructive/10 px-4 py-2 text-center text-sm font-medium text-destructive">
-          Connection lost - your exam is NOT stopped. Keep answering; every answer is saved on this computer. When the network is back, click the red indicator above to reconnect and send your answers.
-        </div>
-      )}
       <div className={cn("flex flex-1 flex-col gap-3 overflow-y-auto p-3 pb-10 sm:flex-row sm:gap-4 sm:overflow-hidden sm:p-4 sm:pb-4")}>
         <aside className="flex w-full shrink-0 flex-col sm:w-56 sm:overflow-y-auto sm:no-scrollbar lg:w-64">
           <Card className="flex flex-col p-3 sm:p-4">
@@ -754,7 +742,7 @@ export default function StudentExam() {
 
             <div className="mt-4 flex justify-between">
               <div className="flex flex-wrap gap-2">
-                <Button disabled={isVeryFirst} onClick={goPrevious}>Previous</Button>
+                {!isVeryFirst && <Button onClick={goPrevious}>Previous</Button>}
                 <Button onClick={() => clearAnswer(question.id)}>Clear Response</Button>
               </div>
               {isVeryLast ? (
