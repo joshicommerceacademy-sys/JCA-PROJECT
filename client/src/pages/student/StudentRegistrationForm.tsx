@@ -11,7 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 
-type Exam = { id: number; name: string; registration_number_required: boolean; roll_number_field: boolean }
+type Exam = { id: number; name: string; registration_number_required: boolean; roll_number_field: boolean; photo_field: boolean; signature_field: boolean; gender_field: boolean; address_field: boolean }
 type Centre = { id: number; name: string; city: string | null }
 // A saved registration number answers with these four details only (nothing else about the candidate leaves the server).
 type Found = { registrationNumber: string; fullName: string; email: string; phone: string; dob: string; alreadyApplied: boolean }
@@ -204,14 +204,14 @@ export default function StudentRegistrationForm() {
                   </div>
                 )}
                 <div className="flex flex-col gap-1.5"><Label>Date of Birth *</Label><Input type="date" value={form.dob} onChange={set("dob")} required /></div>
-                <div className="flex flex-col gap-1.5">
+                {exam.gender_field && <div className="flex flex-col gap-1.5">
                   <Label>Gender</Label>
                   <Select value={form.gender} onValueChange={(v) => setForm({ ...form, gender: v })}>
                     <SelectTrigger><SelectValue placeholder="Select gender" /></SelectTrigger>
                     <SelectContent><SelectItem value="male">Male</SelectItem><SelectItem value="female">Female</SelectItem><SelectItem value="other">Other</SelectItem></SelectContent>
                   </Select>
-                </div>
-                <div className="flex flex-col gap-1.5 sm:col-span-2"><Label>Address</Label><Input value={form.address} onChange={set("address")} /></div>
+                </div>}
+                {exam.address_field && <div className="flex flex-col gap-1.5 sm:col-span-2"><Label>Address</Label><Input value={form.address} onChange={set("address")} /></div>}
                 </>)}
                 <div className="flex flex-col gap-1.5 sm:col-span-2">
                   <Label>Preferred Centre *</Label>
@@ -220,10 +220,8 @@ export default function StudentRegistrationForm() {
                     <SelectContent>{centres.map((c) => <SelectItem key={c.id} value={String(c.id)}>{c.name}{c.city ? ` — ${c.city}` : ""}</SelectItem>)}</SelectContent>
                   </Select>
                 </div>
-                {!found && (<>
-                <div className="flex flex-col gap-1.5"><Label>Photo (JPG/PNG/WEBP, max 5 MB)</Label><Input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setPhoto(e.target.files?.[0] || null)} /></div>
-                <div className="flex flex-col gap-1.5"><Label>Signature (JPG/PNG/WEBP, max 5 MB)</Label><Input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setSignature(e.target.files?.[0] || null)} /></div>
-                </>)}
+                {exam.photo_field && <div className="flex flex-col gap-1.5"><Label>Photo (JPG/PNG/WEBP, max 5 MB)</Label><Input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setPhoto(e.target.files?.[0] || null)} /></div>}
+                {exam.signature_field && <div className="flex flex-col gap-1.5"><Label>Signature (JPG/PNG/WEBP, max 5 MB)</Label><Input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => setSignature(e.target.files?.[0] || null)} /></div>}
                 <div className="sm:col-span-2">
                   <Button className="w-full" type="submit" disabled={submitting || !form.centreId || !!found?.alreadyApplied || (!!contactTaken && exam.registration_number_required)}>
                     {submitting ? "Submitting..." : "Submit Registration"}

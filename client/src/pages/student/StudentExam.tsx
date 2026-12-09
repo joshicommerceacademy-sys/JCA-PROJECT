@@ -195,11 +195,12 @@ export default function StudentExam() {
   }, [isOnline, flushPending])
 
   React.useEffect(() => {
-    // Queued answers are pushed only while connected; after an outage they go out when the candidate clicks the red indicator.
-    if (pendingIds.size === 0 || !isOnline) return
+    // Queued answers are synced automatically in the background as soon as the network works again (the red indicator
+    // is a separate, manual reconnect for the timer). Nothing is lost: they stay on this device until the server has them.
+    if (pendingIds.size === 0) return
     const interval = setInterval(flushPending, 5000)
     return () => clearInterval(interval)
-  }, [pendingIds.size, flushPending, isOnline])
+  }, [pendingIds.size, flushPending])
 
   // Sends the final submit (with every answer held on this device). If the connection is down the
   // finished exam stays on this device and delivery is retried until it goes through - the exam is
@@ -235,6 +236,7 @@ export default function StudentExam() {
           reason: submitReasonRef.current,
           answers: answersWithClears(),
           attemptId: attemptIdRef.current,
+          offlineAt: new Date(serverNow()).toISOString(),
         })
       }
     } finally {
@@ -265,9 +267,11 @@ export default function StudentExam() {
   }, [submitPending, deliverSubmit])
 
   const submitDelayMs = Math.max(0, Number(attempt?.exam.submitButtonAfterMinutes || 0)) * 60_000
-  // Done Exam appears only after the set time has really been used: duration - time left (the countdown starts at the full
-  // duration; time added back after an interruption does not count as used).
-  const usedMs = attempt ? attempt.exam.durationMinutes * 60_000 - remaining * 1000 : 0
+  // Done Exam appears only after THIS candidate has really spent the set time on the exam (e.g. 175 of 180 minutes),
+  // whatever time the batch started: the smaller of (time since their own start) and (duration - time left), so a late
+  // login or a Reappear never makes it appear early. Never before the countdown is running.
+  const sinceStartMs = attempt ? clockNow - new Date(attempt.startedAt).getTime() : 0
+  const usedMs = attempt ? Math.min(sinceStartMs, attempt.exam.durationMinutes * 60_000 - remaining * 1000) : 0
   const manualSubmitAllowed = !!attempt && timerReady && (submitDelayMs <= 0 || usedMs >= submitDelayMs || remaining <= 0)
 
   // Timer
@@ -512,7 +516,7 @@ export default function StudentExam() {
         <p className="max-w-md text-muted-foreground">
           Click below to return to fullscreen and continue your exam.
         </p>
-        <div className="mt-2 flex items-center gap-2 rounded-lg border px-4 py-2 font-mono text-base font-semibold">
+        <div className="mt-2 flex items-center gap-2 rounded-lg border px-4 py-2 font-sans text-base font-semibold tabular-nums" lang="en" style={{ fontFeatureSettings: '"zero" 0' }}>
           <Clock className="size-4" /> {formatTime(remaining)}
         </div>
         <Button onClick={handleResumeFromTabSwitch}>
@@ -623,7 +627,7 @@ export default function StudentExam() {
         <div className="flex w-full items-center justify-between gap-2 sm:mr-[10%] sm:w-auto sm:justify-end sm:gap-8">
         <div
           className={cn(
-            "flex items-center gap-1.5 rounded-xl border-2 bg-transparent px-3 py-1 font-mono text-xl font-extrabold tabular-nums transition-colors sm:px-5 sm:text-3xl",
+            "flex items-center gap-1.5 rounded-xl border-2 bg-transparent px-3 py-1 font-sans text-xl font-extrabold tabular-nums transition-colors sm:px-5 sm:text-3xl",
             remaining <= 60
               ? "animate-pulse border-destructive text-destructive"
               : remaining <= 300

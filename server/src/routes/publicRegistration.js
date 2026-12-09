@@ -50,13 +50,13 @@ router.get("/centres", asyncHandler(async (_req, res) => {
 
 // Exam names an admin has registered - the "Select Exam" list on the student registration page.
 router.get("/exams", requireRegistrationOn, asyncHandler(async (_req, res) => {
-    const exams = await query("SELECT id, name, registration_number_required, roll_number_field FROM registered_exams ORDER BY name");
+    const exams = await query("SELECT id, name, registration_number_required, roll_number_field, photo_field, signature_field, gender_field, address_field FROM registered_exams ORDER BY name");
     res.json({ status: "success", data: exams });
 }));
 
 // One exam's registration form (the page opened by clicking the exam name).
 router.get("/exams/:id", requireRegistrationOn, asyncHandler(async (req, res) => {
-    const [exam] = await query("SELECT id, name, registration_number_required, roll_number_field FROM registered_exams WHERE id = $1", [req.params.id]);
+    const [exam] = await query("SELECT id, name, registration_number_required, roll_number_field, photo_field, signature_field, gender_field, address_field FROM registered_exams WHERE id = $1", [req.params.id]);
     if (!exam) throw new ApiError(404, "This exam is not open for registration.");
     res.json({ status: "success", data: exam });
 }));
@@ -196,7 +196,7 @@ router.post("/result-pdf", requireResultOn, asyncHandler(async (req, res) => {
 router.post("/registration", requireRegistrationOn, uploadStudentFiles, asyncHandler(async (req, res) => {
     const { fullName, email, phone, dob, gender, address, centreId, registeredExamId, registrationNumber, rollNumber, newRegistration } = req.body;
     if (!centreId || !registeredExamId) throw new ApiError(400, "Exam and centre are required.");
-    const [regExam] = await query("SELECT id, name, registration_number_required, roll_number_field FROM registered_exams WHERE id = $1", [registeredExamId]);
+    const [regExam] = await query("SELECT id, name, registration_number_required, roll_number_field, photo_field, signature_field, gender_field, address_field FROM registered_exams WHERE id = $1", [registeredExamId]);
     if (!regExam) throw new ApiError(400, "Please select a valid exam.");
     const enteredRoll = regExam.roll_number_field ? String(rollNumber || "").trim().slice(0, 40) : "";
     if (regExam.roll_number_field && !enteredRoll) throw new ApiError(400, "Roll number is required.");

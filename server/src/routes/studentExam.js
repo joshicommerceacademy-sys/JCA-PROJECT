@@ -516,7 +516,7 @@ router.post(
 router.post(
     "/attempt/submit",
     asyncHandler(async (req, res) => {
-        const { reason, answers } = req.body;
+        const { reason, answers, offlineAt } = req.body;
         const validReasons = ["manual", "timeout", "tab_switch", "devtools", "fullscreen_exit"];
         const submitReason = validReasons.includes(reason) ? reason : "manual";
 
@@ -535,6 +535,22 @@ router.post(
             return res.json({ status: "success", data: withVisibility(attempt, exam) });
         }
         assertNotForceStopped(attempt);
+
+        // An exam that was submitted offline and then re-opened with Reappear must NOT be finished by the old, late
+        // offline submit: its answers are only added where the server has none, and the exam keeps running.
+        const offlineMs = offlineAt ? new Date(offlineAt).getTime() : NaN;
+        if (Number.isFinite(offlineMs)) {
+            const [reopened] = await query(
+                `SELECT 1 FROM reappear_requests
+                  WHERE student_id = $1 AND exam_id = $2
+                    AND (status = 'pending' OR completed_at > $3::timestamptz OR created_at > $3::timestamptz) LIMIT 1`,
+                [attempt.student_id, attempt.exam_id, new Date(offlineMs).toISOString()]
+            );
+            if (reopened) {
+                await mergeAnswers(attempt, exam, answers, { onlyMissing: true });
+                return res.json({ status: "success", data: { ...attempt, reopened: true } });
+            }
+        }
 
         // Every answer the device holds locally goes in with the submit, so nothing recorded
         // while offline is lost.

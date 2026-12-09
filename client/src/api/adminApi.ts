@@ -135,8 +135,9 @@ export const adminApi = {
     create: (name: string, flags?: { registrationNumber?: boolean; rollNumber?: boolean }) =>
       unwrap<RegisteredExam>(api.post("/admin/registered-exams", { name, ...flags })),
     // Switch the optional Registration number / Roll number fields of the registration form on or off.
-    update: (id: number, flags: { registrationNumber?: boolean; rollNumber?: boolean }) =>
+    update: (id: number, flags: { registrationNumber?: boolean; rollNumber?: boolean; photo?: boolean; signature?: boolean; gender?: boolean; address?: boolean }) =>
       unwrap<RegisteredExam>(api.patch(`/admin/registered-exams/${id}`, flags)),
+    get: (id: number) => unwrap<RegisteredExam>(api.get(`/admin/registered-exams/${id}`)),
     remove: (id: number) => api.delete(`/admin/registered-exams/${id}`),
   },
 
@@ -150,6 +151,10 @@ export const adminApi = {
     update: (id: number, body: Record<string, unknown>) => unwrap<Exam>(api.put(`/admin/exams/${id}`, body)),
     updateStatus: (id: number, status: string) => unwrap<Exam>(api.put(`/admin/exams/${id}/status`, { status })),
     remove: (id: number) => api.delete(`/admin/exams/${id}`),
+    candidateSummary: (id: number) =>
+      unwrap<{ total: number; male: number; female: number; other: number; centres: { centre_name: string; total: number; male: number; female: number; other: number }[] }>(
+        api.get(`/admin/exams/${id}/candidate-summary`)
+      ),
     // Built on the fly for this download only; nothing is stored. Available after the batch is stopped.
     downloadActivityLog: (id: number, opts?: { mode?: "all" | "candidates"; studentId?: number }) =>
       api.get(`/admin/exams/${id}/activity-log-pdf`, { params: opts, responseType: "blob" }),

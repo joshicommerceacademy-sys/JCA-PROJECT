@@ -1,3 +1,5 @@
+import RegisteredExamDetail from "@/pages/admin/RegisteredExamDetail"
+import ExamDetail from "@/pages/admin/ExamDetail"
 import * as React from "react"
 import { Routes, Route, Navigate } from "react-router-dom"
 import { deliverPendingSubmit } from "@/lib/pendingSubmit"
@@ -82,7 +84,9 @@ function App() {
           <Route path="/admin/standards" element={<Standards />} />
           <Route path="/admin/exams" element={<ExamsHub />} />
           <Route path="/admin/exams/registered" element={<Exams view="registered" />} />
+          <Route path="/admin/exams/registered/:id" element={<RegisteredExamDetail />} />
           <Route path="/admin/exams/schedule" element={<Exams view="schedule" />} />
+          <Route path="/admin/exams/schedule/:id" element={<ExamDetail />} />
           <Route path="/admin/questions" element={<Questions />} />
           <Route path="/admin/reports" element={<Reports />} />
           <Route path="/admin/reports/registrations/:registeredExamId" element={<RegistrationExamCandidates />} />

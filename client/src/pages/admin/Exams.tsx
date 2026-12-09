@@ -2,7 +2,7 @@ import { ProcessingIndicator, useVisiblePending } from "@/components/ui/processi
 import * as React from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { useNavigate } from "react-router-dom"
+import { Link, useNavigate } from "react-router-dom"
 import { ArrowLeft, Plus, Trash2, CalendarClock, Download, PlayCircle, Copy, Pencil, Library, ScrollText } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
 import { getErrorMessage } from "@/api/client"
@@ -49,8 +49,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
   const [open, setOpen] = React.useState(false)
   const [extraSlots, setExtraSlots] = React.useState<{ examDate: string; startTime: string }[]>([])
   const [newRegName, setNewRegName] = React.useState("")
-  const [newRegNeedsRegNo, setNewRegNeedsRegNo] = React.useState(false)
-  const [newRegNeedsRoll, setNewRegNeedsRoll] = React.useState(false)
+  const [addRegOpen, setAddRegOpen] = React.useState(false)
   const [bankExam, setBankExam] = React.useState<any>(null)
   const [bankSections, setBankSections] = React.useState<SectionForm[]>([{ ...emptySection }])
   const [pullDone, setPullDone] = React.useState(false)
@@ -109,19 +108,13 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
   })
 
   const registerMutation = useMutation({
-    mutationFn: () => adminApi.registeredExams.create(newRegName.trim(), { registrationNumber: newRegNeedsRegNo, rollNumber: newRegNeedsRoll }),
+    mutationFn: () => adminApi.registeredExams.create(newRegName.trim()),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["registered-exams"] })
       toast.success("Exam registered")
       setNewRegName("")
-      setNewRegNeedsRegNo(false)
-      setNewRegNeedsRoll(false)
+      setAddRegOpen(false)
     },
-    onError: (error) => toast.error(getErrorMessage(error)),
-  })
-  const regFlagsMutation = useMutation({
-    mutationFn: ({ id, flags }: { id: number; flags: { registrationNumber?: boolean; rollNumber?: boolean } }) => adminApi.registeredExams.update(id, flags),
-    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["registered-exams"] }); toast.success("Registration form updated") },
     onError: (error) => toast.error(getErrorMessage(error)),
   })
   const unregisterMutation = useMutation({
@@ -257,44 +250,37 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
       </div>
       {view === "registered" && (
       <Card>
-        <CardHeader><CardTitle className="text-base">Registered Exam Name</CardTitle></CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (newRegName.trim()) registerMutation.mutate() }}>
-            <Input className="max-w-sm" placeholder="e.g. JCA Entrance" value={newRegName} onChange={(e) => setNewRegName(e.target.value)} />
-            <Button type="submit" disabled={!newRegName.trim() || registerMutation.isPending}><Plus /> Register Exam</Button>
-            <div className="flex w-full flex-wrap items-center gap-x-6 gap-y-2 pt-1 text-sm">
-              <span className="text-muted-foreground">Registration form fields:</span>
-              <label className="flex items-center gap-2"><Switch checked={newRegNeedsRegNo} onCheckedChange={setNewRegNeedsRegNo} /> Registration number</label>
-              <label className="flex items-center gap-2"><Switch checked={newRegNeedsRoll} onCheckedChange={setNewRegNeedsRoll} /> Roll number</label>
-            </div>
-          </form>
-          <div className="flex flex-wrap gap-2">
-            {(registered || []).length === 0 && <p className="text-sm text-muted-foreground">No exams registered yet. Register an exam name, then schedule it below.</p>}
-            {registered?.map((r) => (
-              <span key={r.id} className="inline-flex items-center gap-2 rounded-full border bg-background px-3 py-1 text-sm">
-                {r.name}
+        <CardHeader className="flex-row items-center justify-between space-y-0">
+          <CardTitle className="text-base">Registered Exams</CardTitle>
+          <Button size="sm" onClick={() => setAddRegOpen(true)}><Plus className="size-4" /> Add Exam Name</Button>
+        </CardHeader>
+        <CardContent className="flex flex-col">
+          {(registered || []).length === 0 && <p className="text-sm text-muted-foreground">No exams registered yet. Click "Add Exam Name" to add one.</p>}
+          {registered?.map((r) => (
+            <div key={r.id} className="flex flex-wrap items-center justify-between gap-2 border-b py-3 last:border-b-0">
+              <div className="flex flex-wrap items-center gap-3">
+                <Link to={`/admin/exams/registered/${r.id}`} className="font-semibold text-primary underline-offset-4 hover:underline">{r.name}</Link>
                 <span className="text-xs text-muted-foreground">{r.student_count} student{r.student_count === 1 ? "" : "s"}</span>
                 {r.scheduled_exam_id ? <Badge variant="secondary" className="text-[10px]">Scheduled</Badge> : null}
-                {/* Needed / not needed on this exam's registration form - click to switch */}
-                <button type="button" title="Show the Registration number field on the form?" disabled={regFlagsMutation.isPending}
-                  className={`rounded-full border px-2 py-0.5 text-[11px] ${r.registration_number_required ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground"}`}
-                  onClick={() => regFlagsMutation.mutate({ id: r.id, flags: { registrationNumber: !r.registration_number_required } })}>
-                  Reg. No: {r.registration_number_required ? "Needed" : "Not needed"}
-                </button>
-                <button type="button" title="Show the Roll number field on the form?" disabled={regFlagsMutation.isPending}
-                  className={`rounded-full border px-2 py-0.5 text-[11px] ${r.roll_number_field ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground"}`}
-                  onClick={() => regFlagsMutation.mutate({ id: r.id, flags: { rollNumber: !r.roll_number_field } })}>
-                  Roll No: {r.roll_number_field ? "Needed" : "Not needed"}
-                </button>
-                <button type="button" title="Remove" className="text-destructive" onClick={() => { if (confirm(`Remove registered exam "${r.name}"?`)) unregisterMutation.mutate(r.id) }}>
-                  <Trash2 className="size-3.5" />
-                </button>
-              </span>
-            ))}
-          </div>
+              </div>
+              <button type="button" title="Remove" className="text-destructive" onClick={() => { if (confirm(`Remove registered exam "${r.name}"?`)) unregisterMutation.mutate(r.id) }}>
+                <Trash2 className="size-4" />
+              </button>
+            </div>
+          ))}
         </CardContent>
       </Card>
       )}
+      <Dialog open={addRegOpen} onOpenChange={setAddRegOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader><DialogTitle>Add Exam Name</DialogTitle></DialogHeader>
+          <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (newRegName.trim()) registerMutation.mutate() }}>
+            <Input autoFocus placeholder="e.g. JCA Entrance" value={newRegName} onChange={(e) => setNewRegName(e.target.value)} />
+            <p className="text-xs text-muted-foreground">After adding, click the exam name to choose which fields its registration form shows.</p>
+            <DialogFooter><Button type="submit" disabled={!newRegName.trim() || registerMutation.isPending}>{registerMutation.isPending ? "Adding..." : "Add Exam Name"}</Button></DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {view === "schedule" && (<>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -335,7 +321,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
               {exams?.map((e) => (
                 <TableRow key={e.id}>
                   <TableCell className="font-medium">
-                    {e.name}
+                    <Link to={`/admin/exams/schedule/${e.id}`} className="rounded bg-primary/10 px-1.5 py-0.5 font-semibold text-primary underline-offset-4 hover:underline" title="Open exam details">{e.name}</Link>
                     {e.desk_logins?.length ? e.desk_logins.map((d) => (
                       <div key={d.userId} className="text-[10px] font-normal text-muted-foreground">
                         Desk ID: {d.userId}{d.centreId ? ` (${d.centreName})` : ""}
@@ -409,7 +395,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
                       </div>
                     ) : (
                       <Button size="sm" className="bg-success text-success-foreground hover:bg-success/90" onClick={() => startMutation.mutate(e.id)} disabled={startMutation.isPending}>
-                        <PlayCircle className="size-3.5" /> Start Exam
+                        <PlayCircle className="size-3.5" /> Start Batch
                       </Button>
                     )}
                   </TableCell>
@@ -591,7 +577,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
               <Input type="number" min={0} max={180} value={form.gracePeriodMinutes} onChange={(e) => setForm({ ...form, gracePeriodMinutes: e.target.value })} required />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label>Show Submit Button After (minutes)</Label>
+              <Label>Show Submit Button After (minutes of each candidate's own exam time)</Label>
               <Input type="number" min={0} max={300} value={form.submitButtonAfterMinutes} onChange={(e) => setForm({ ...form, submitButtonAfterMinutes: e.target.value })} required />
             </div>
             <div className="flex items-center gap-2 sm:col-span-2">

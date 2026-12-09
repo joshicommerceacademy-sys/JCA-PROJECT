@@ -753,3 +753,9 @@ ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS paused_seconds INTEGER NOT NU
 ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS interruption_count INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE reappear_requests ADD COLUMN IF NOT EXISTS remaining_seconds INTEGER;
 UPDATE reappear_requests SET remaining_seconds = remaining_minutes * 60 WHERE remaining_seconds IS NULL AND remaining_minutes IS NOT NULL;
+
+-- v1.3.0: which optional fields each registered exam's registration form shows (Registered Exam > exam page).
+ALTER TABLE registered_exams ADD COLUMN IF NOT EXISTS photo_field BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE registered_exams ADD COLUMN IF NOT EXISTS signature_field BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE registered_exams ADD COLUMN IF NOT EXISTS gender_field BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE registered_exams ADD COLUMN IF NOT EXISTS address_field BOOLEAN NOT NULL DEFAULT true;

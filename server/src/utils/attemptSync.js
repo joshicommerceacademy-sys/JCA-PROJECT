@@ -16,11 +16,17 @@ function syncDeadline(attempt) {
 // attempt is still in progress and inside the sync window - so a device that was offline when its
 // timer hit zero can still deliver the answers it recorded before the deadline. Unknown question
 // ids and invalid options are ignored. Returns how many answers were stored.
-async function mergeAnswers(attempt, exam, answers) {
+async function mergeAnswers(attempt, exam, answers, { onlyMissing = false } = {}) {
     if (!answers || typeof answers !== "object") return 0;
     if (attempt.status !== "in_progress" || exam.stopped_at) return 0;
     if (new Date() > syncDeadline(attempt)) return 0;
 
+    if (onlyMissing) {
+        // Late answers from an older offline session: keep whatever the server already has, add only what is missing.
+        const have = await query("SELECT question_id FROM exam_attempt_answers WHERE attempt_id = $1", [attempt.id]);
+        const haveIds = new Set(have.map((r) => String(r.question_id)));
+        answers = Object.fromEntries(Object.entries(answers).filter(([qid, opt]) => opt && !haveIds.has(String(qid))));
+    }
     const validIds = new Set(await getAttemptQuestionIds(attempt));
     const ids = [];
     const options = [];

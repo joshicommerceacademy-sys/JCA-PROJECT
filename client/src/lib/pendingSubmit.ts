@@ -10,6 +10,8 @@ export interface PendingSubmit {
   reason: string
   answers: Record<number, string | null>
   attemptId: number
+  // Server time when the candidate finished offline: lets the server tell this old submit from a re-opened (Reappear) exam.
+  offlineAt?: string
 }
 
 export function savePendingSubmit(p: PendingSubmit) {
@@ -33,11 +35,14 @@ export async function deliverPendingSubmit(): Promise<boolean> {
   if (busy) return false
   busy = true
   try {
-    await axios.post("/api/student/attempt/submit", { reason: p.reason, answers: p.answers }, {
+    const res = await axios.post("/api/student/attempt/submit", { reason: p.reason, answers: p.answers, offlineAt: p.offlineAt }, {
       headers: { Authorization: `Bearer ${p.token}` },
     })
     clearPendingSubmit()
-    try { localStorage.removeItem(`jca_exam_local_${p.attemptId}`) } catch { /* ignore */ }
+    // Re-opened with Reappear: the answers stay on this device and keep syncing with the running exam.
+    if (!res.data?.data?.reopened) {
+      try { localStorage.removeItem(`jca_exam_local_${p.attemptId}`) } catch { /* ignore */ }
+    }
     return true
   } catch (error) {
     // Still offline / server busy -> keep it. A definite server answer (e.g. expired token) -> drop it;

@@ -192,6 +192,28 @@ router.get(
     })
 );
 
+// Exam details page: how many candidates are scheduled for this exam batch, by gender and by centre.
+router.get(
+    "/:id/candidate-summary",
+    asyncHandler(async (req, res) => {
+        const [exam] = await query("SELECT id FROM exams WHERE id = $1", [req.params.id]);
+        if (!exam) throw new ApiError(404, "Exam not found.");
+        const rows = await query(
+            `SELECT COALESCE(c.name, 'No centre') AS centre_name,
+                    COUNT(*)::int AS total,
+                    COUNT(*) FILTER (WHERE lower(st.gender) = 'male')::int AS male,
+                    COUNT(*) FILTER (WHERE lower(st.gender) = 'female')::int AS female,
+                    COUNT(*) FILTER (WHERE st.gender IS NULL OR lower(st.gender) NOT IN ('male', 'female'))::int AS other
+             FROM students st LEFT JOIN centres c ON c.id = st.centre_id
+             WHERE st.exam_id = $1
+             GROUP BY c.name ORDER BY c.name`,
+            [req.params.id]
+        );
+        const sum = (k) => rows.reduce((a, r) => a + r[k], 0);
+        res.json({ status: "success", data: { total: sum("total"), male: sum("male"), female: sum("female"), other: sum("other"), centres: rows } });
+    })
+);
+
 router.get(
     "/:id",
     asyncHandler(async (req, res) => {

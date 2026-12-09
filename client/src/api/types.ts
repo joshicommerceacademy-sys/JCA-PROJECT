@@ -85,6 +85,10 @@ export interface RegisteredExam {
   // Optional fields on this exam's registration form
   registration_number_required: boolean
   roll_number_field: boolean
+  photo_field: boolean
+  signature_field: boolean
+  gender_field: boolean
+  address_field: boolean
   created_at: string
 }
 
