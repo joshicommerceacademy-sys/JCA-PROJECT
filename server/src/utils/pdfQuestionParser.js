@@ -11,6 +11,140 @@
 
 const MAX_PAGES = 400;
 
+// ---- tables ---------------------------------------------------------------------------------------
+// Rows whose pieces sit in separate columns (trial balance, balance sheet, ledger, data tables) are turned into
+// "| a | b | c |" lines; the exam page draws those as a real table. Option lines ("A) x   B) y") and answer-key lines
+// are never treated as tables.
+const OPTION_CELL = /^\(?[A-Da-d1-4][.):]\)?\s/;
+const KEY_CELL = /^\d{1,4}\s*[-–.):]?\s*\(?[A-Da-d]\)?$/;
+const isNumeric = (s) => /^[\s(₹$€£\-–+.,\d)/%]+(?:Dr|Cr)?\.?$/i.test(s) && /\d/.test(s);
+function tablesFromRows(rows) {
+    const tabular = rows.map((r) => {
+        if (r.cells.length < 2) return false;
+        if (r.cells.filter((c) => OPTION_CELL.test(c.s)).length >= Math.ceil(r.cells.length / 2)) return false;
+        if (r.cells.every((c) => KEY_CELL.test(c.s))) return false;
+        return true;
+    });
+    const result = new Map();
+    let i = 0;
+    while (i < rows.length) {
+        if (!tabular[i]) { i++; continue; }
+        let j = i;
+        // A single-cell row between two table rows (a heading inside the table, an empty-amount row) stays in the table.
+        while (j + 1 < rows.length && (tabular[j + 1] || (rows[j + 1].cells.length === 1 && tabular[j + 2] && !/[?:]$/.test(rows[j + 1].text)))) j++;
+        const run = rows.slice(i, j + 1);
+        if (run.filter((r, k) => tabular[i + k]).length < 2) { i = j + 1; continue; }
+        // Column anchors: the centres of the cells of the rows that have the most cells.
+        const k = Math.max(...run.map((r) => r.cells.length));
+        const full = run.filter((r) => r.cells.length === k);
+        const anchors = Array.from({ length: k }, (_, c) => {
+            const xs = full.map((r) => r.cells[c].x + r.cells[c].w / 2).sort((a, b) => a - b);
+            return xs[Math.floor(xs.length / 2)];
+        });
+        const out = run.map((r) => {
+            const cells = Array(k).fill("");
+            let minCol = 0;
+            for (const c of r.cells) {
+                const cx = c.x + c.w / 2;
+                let best = minCol;
+                for (let a = minCol; a < k; a++) if (Math.abs(anchors[a] - cx) < Math.abs(anchors[best] - cx)) best = a;
+                cells[best] = cells[best] ? `${cells[best]} ${c.s}` : c.s;
+                minCol = best + 1 < k ? best + 1 : best;
+            }
+            return cells;
+        });
+        const esc = (c) => String(c).replace(/\|/g, "/");
+        const lines = out.map((cells) => `| ${cells.map(esc).join(" | ")} |`);
+        const header = !out[0].some((c) => isNumeric(c)) && out.length > 1;
+        if (header) lines.splice(1, 0, `| ${out[0].map(() => "---").join(" | ")} |`);
+        run.forEach((_r, idx) => result.set(i + idx, idx === 0 ? lines : null));
+        i = j + 1;
+    }
+    return result;
+}
+
+// ---- pictures (graphs, charts, diagrams) ------------------------------------------------------------
+const MAX_FIGURE_BYTES = 450 * 1024;
+function crc32(buf) {
+    let c, crc = 0xffffffff;
+    for (let n = 0; n < buf.length; n++) {
+        c = (crc ^ buf[n]) & 0xff;
+        for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+        crc = (crc >>> 8) ^ c;
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+}
+function encodePng(width, height, rgb) {
+    const zlib = require("zlib");
+    const raw = Buffer.alloc((width * 3 + 1) * height);
+    for (let y = 0; y < height; y++) {
+        raw[y * (width * 3 + 1)] = 0;
+        rgb.copy ? rgb.copy(raw, y * (width * 3 + 1) + 1, y * width * 3, (y + 1) * width * 3) : Buffer.from(rgb.buffer, rgb.byteOffset + y * width * 3, width * 3).copy(raw, y * (width * 3 + 1) + 1);
+    }
+    const chunk = (type, data) => {
+        const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+        const td = Buffer.concat([Buffer.from(type, "ascii"), data]);
+        const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
+        return Buffer.concat([len, td, crc]);
+    };
+    const ihdr = Buffer.alloc(13);
+    ihdr.writeUInt32BE(width, 0); ihdr.writeUInt32BE(height, 4); ihdr[8] = 8; ihdr[9] = 2;
+    return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", ihdr), chunk("IDAT", zlib.deflateSync(raw, { level: 9 })), chunk("IEND", Buffer.alloc(0))]);
+}
+function toRgb(img) {
+    const { width, height, data, kind } = img;
+    if (!data || !width || !height) return null;
+    const out = Buffer.alloc(width * height * 3);
+    if (kind === 2 || data.length === width * height * 3) { Buffer.from(data.buffer, data.byteOffset, width * height * 3).copy(out); return out; }
+    if (kind === 3 || data.length === width * height * 4) {
+        for (let i = 0, o = 0; i < width * height; i++, o += 3) {
+            const a = data[i * 4 + 3] / 255;   // transparent areas become white
+            out[o] = Math.round(data[i * 4] * a + 255 * (1 - a)); out[o + 1] = Math.round(data[i * 4 + 1] * a + 255 * (1 - a)); out[o + 2] = Math.round(data[i * 4 + 2] * a + 255 * (1 - a));
+        }
+        return out;
+    }
+    if (kind === 1) {   // 1 bit per pixel
+        const stride = Math.ceil(width / 8);
+        for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+            const v = (data[y * stride + (x >> 3)] >> (7 - (x & 7))) & 1 ? 255 : 0;
+            const o = (y * width + x) * 3; out[o] = out[o + 1] = out[o + 2] = v;
+        }
+        return out;
+    }
+    return null;
+}
+async function extractFigures(pdfjs, page) {
+    const { OPS } = pdfjs;
+    const ops = await page.getOperatorList();
+    const stack = [];
+    let ctm = [1, 0, 0, 1, 0, 0];
+    const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3], m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+    const found = [];
+    for (let i = 0; i < ops.fnArray.length; i++) {
+        const fn = ops.fnArray[i], args = ops.argsArray[i];
+        if (fn === OPS.save) stack.push(ctm.slice());
+        else if (fn === OPS.restore) ctm = stack.pop() || [1, 0, 0, 1, 0, 0];
+        else if (fn === OPS.transform) ctm = mul(ctm, args);
+        else if (fn === OPS.paintImageXObject) found.push({ name: args[0], w: Math.abs(ctm[0]) || Math.abs(ctm[2]), h: Math.abs(ctm[3]) || Math.abs(ctm[1]), top: ctm[5] + Math.max(ctm[3], 0) });
+    }
+    const figs = [];
+    for (const f of found) {
+        // Tiny pictures are bullets / lines / logos, not figures.
+        if (f.w < 60 || f.h < 40) continue;
+        try {
+            const img = await new Promise((resolve, reject) => {
+                const t = setTimeout(() => reject(new Error("timeout")), 4000);
+                page.objs.get(f.name, (o) => { clearTimeout(t); resolve(o); });
+            });
+            const rgb = img && toRgb(img);
+            if (!rgb) { figs.push({ top: f.top, line: null }); continue; }
+            const png = encodePng(img.width, img.height, rgb);
+            figs.push({ top: f.top, line: png.length <= MAX_FIGURE_BYTES ? `![figure](data:image/png;base64,${png.toString("base64")})` : null });
+        } catch (_e) { figs.push({ top: f.top, line: null }); }
+    }
+    return figs;
+}
+
 // ---- 1. PDF -> text lines ---------------------------------------------------------------------
 async function extractLines(buffer) {
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -20,6 +154,7 @@ async function extractLines(buffer) {
     if (doc.numPages > MAX_PAGES) throw Object.assign(new Error(`The PDF has ${doc.numPages} pages; the limit is ${MAX_PAGES}.`), { status: 400 });
 
     const pages = [];
+    let figureCount = 0, figureSkipped = 0;
     for (let p = 1; p <= doc.numPages; p++) {
         const page = await doc.getPage(p);
         const content = await page.getTextContent();
@@ -33,22 +168,49 @@ async function extractLines(buffer) {
             row.items.push({ x, w: it.width || 0, s: it.str });
         }
         rows.sort((a, b) => b.y - a.y);
-        const lines = rows.map((r) => {
+        for (const r of rows) {
             r.items.sort((a, b) => a.x - b.x);
-            let out = "";
+            // Words of one cell are close together; a wide gap starts the next cell (table column).
+            const cells = [];
             let prevEnd = null;
+            let text = "";
             for (const it of r.items) {
-                if (prevEnd !== null) {
-                    const gap = it.x - prevEnd;
-                    const charW = it.w && it.s.length ? it.w / it.s.length : 4;
-                    if (gap > charW * 0.3 && !out.endsWith(" ") && !it.s.startsWith(" ")) out += " ";
+                const gap = prevEnd === null ? 0 : it.x - prevEnd;
+                const charW = it.w && it.s.length ? it.w / it.s.length : 4;
+                if (prevEnd !== null && gap > Math.max(11, charW * 2.4)) cells.push({ x: it.x, w: it.w, s: it.s });
+                else if (!cells.length) cells.push({ x: it.x, w: it.w, s: it.s });
+                else {
+                    const c = cells[cells.length - 1];
+                    if (gap > charW * 0.3 && !c.s.endsWith(" ") && !it.s.startsWith(" ")) c.s += " ";
+                    c.s += it.s;
+                    c.w = it.x + it.w - c.x;
                 }
-                out += it.s;
+                if (prevEnd !== null && gap > charW * 0.3 && !text.endsWith(" ") && !it.s.startsWith(" ")) text += " ";
+                text += it.s;
                 prevEnd = it.x + it.w;
             }
-            return out.replace(/\s+/g, " ").trim();
-        }).filter(Boolean);
-        pages.push(lines);
+            r.cells = cells.map((c) => ({ x: c.x, w: c.w, s: c.s.replace(/\s+/g, " ").trim() })).filter((c) => c.s);
+            r.text = text.replace(/\s+/g, " ").trim();
+        }
+        const lines = [];
+        const tableLines = tablesFromRows(rows);   // Map<rowIndex, string[] | null>
+        rows.forEach((r, i) => {
+            if (tableLines.has(i)) {
+                const t = tableLines.get(i);
+                if (t) for (const l of t) lines.push({ y: r.y, s: l });
+                return;
+            }
+            if (r.text) lines.push({ y: r.y, s: r.text });
+        });
+        // Pictures (graphs, charts, diagrams) are placed between the lines by their position on the page.
+        try {
+            const figs = await extractFigures(pdfjs, page);
+            for (const f of figs) {
+                if (f.line) { figureCount += 1; lines.push({ y: f.top, s: f.line }); } else figureSkipped += 1;
+            }
+            lines.sort((a, b) => b.y - a.y);
+        } catch (_e) { /* a picture that cannot be read is simply left out */ }
+        pages.push(lines.map((l) => l.s).filter(Boolean));
     }
     await doc.destroy();
 
@@ -66,7 +228,7 @@ async function extractLines(buffer) {
             out.push(l);
         });
     }
-    return { lines: out, pageCount: pages.length };
+    return { lines: out, pageCount: pages.length, figureCount, figureSkipped };
 }
 
 // ---- 2. text lines -> questions -----------------------------------------------------------------
@@ -108,15 +270,50 @@ function findOptions(text) {
     );
 }
 
-function parseBlock(number, raw, keyMap) {
+const FIGURE_LINE = /^!\[figure\]\(data:image\/png;base64,[A-Za-z0-9+/=]+\)$/;
+// A line that starts a new point inside a long ("brief") question: (i) (ii) i. - bullet, Statement / Assertion / Reason, Given / Required.
+const POINT_LINE = /^\s*(?:\((?:i{1,3}|iv|v|vi{0,3}|ix|x)\)|(?:i{1,3}|iv|v|vi{0,3}|ix|x)[.)]\s|[-•▪●■◆]\s|Statement\s*(?:I|II|1|2)\b|Assertion\b|Reason\b|Given\b|Required\b|From the following\b|Following\b)/i;
+const SLOT = (n) => `\u0001${n}\u0001`;
+
+// Question text: normal lines are joined into paragraphs, each point of a long question and each table / figure
+// stays on its own line(s).
+function cleanStem(text, slots) {
+    const out = [];
+    let para = [];
+    const flush = () => { if (para.length) { out.push(clean(para.join(" "))); para = []; } };
+    for (const line of String(text).split("\n")) {
+        const slot = line.trim().match(/^\u0001(\d+)\u0001$/);
+        if (slot) { flush(); out.push(slots[Number(slot[1])]); continue; }
+        if (POINT_LINE.test(line)) flush();
+        para.push(line);
+    }
+    flush();
+    return out.filter(Boolean).join("\n");
+}
+
+function parseBlock(number, rawIn, keyMap) {
     const issues = [];
+    // Table rows and pictures are lifted out first (so their text cannot be mistaken for options) and put back in place.
+    const slots = [];
+    const raw = [];
+    for (let i = 0; i < rawIn.length; i++) {
+        const t = rawIn[i].trim();
+        if (/^\|.*\|$/.test(t)) {
+            const rows = [];
+            while (i < rawIn.length && /^\|.*\|$/.test(rawIn[i].trim())) rows.push(rawIn[i++].trim());
+            i--;
+            slots.push(rows.join("\n")); raw.push(SLOT(slots.length - 1));
+        } else if (FIGURE_LINE.test(t)) {
+            slots.push(t); raw.push(SLOT(slots.length - 1));
+        } else raw.push(rawIn[i]);
+    }
     const text = raw.join("\n");
     const seq = findOptions(text);
     let questionText = text, options = { A: "", B: "", C: "", D: "" }, answer = null, explanation = "";
 
     if (!seq) {
         issues.push("Options A-D were not found.");
-        questionText = clean(text);
+        questionText = text;
     } else {
         questionText = text.slice(0, seq[0].start);
         const parts = seq.map((s, i) => text.slice(s.end, i < 3 ? seq[i + 1].start : text.length));
@@ -150,7 +347,13 @@ function parseBlock(number, raw, keyMap) {
             if (qa) { const a = qa[1].toUpperCase(); answer = LETTER[a] || a; questionText = questionText.slice(0, qa.index); }
         }
     }
-    questionText = clean(questionText).replace(/\s*\[\s*\d+\s*marks?\s*\]\s*$/i, "");
+    // Tables / pictures that ended up inside an option belong to the question.
+    const strays = [];
+    for (const L of ["A", "B", "C", "D"]) {
+        options[L] = options[L].replace(/\u0001(\d+)\u0001/g, (_m, n) => { strays.push(SLOT(Number(n))); return ""; }).trim();
+    }
+    if (strays.length) questionText = `${questionText}\n${strays.join("\n")}`;
+    questionText = cleanStem(questionText, slots).replace(/\s*\[\s*\d+\s*marks?\s*\]\s*$/i, "");
 
     if (!answer && keyMap && keyMap.has(number)) answer = keyMap.get(number);
     if (!questionText) issues.push("Question text is empty.");
@@ -206,7 +409,7 @@ function parseQuestions(allLines) {
 }
 
 async function parsePdfQuestions(buffer) {
-    const { lines, pageCount } = await extractLines(buffer);
+    const { lines, pageCount, figureCount, figureSkipped } = await extractLines(buffer);
     if (lines.join(" ").replace(/\s/g, "").length < 20) {
         throw Object.assign(
             new Error("This PDF has no selectable text (it looks like a scanned image). Please upload a text-based PDF, or export it from Word/Google Docs as PDF."),
@@ -221,6 +424,10 @@ async function parsePdfQuestions(buffer) {
         );
     }
     const ready = questions.filter((q) => !q.issues.length).length;
+    if (figureCount) warnings.push(`${figureCount} picture(s) / graph(s) were read from the PDF and attached to their questions.`);
+    if (figureSkipped) warnings.push(`${figureSkipped} picture(s) could not be read or were too large - add them to those questions by hand.`);
+    const tableCount = questions.filter((q) => /(^|\n)\|.*\|/.test(q.questionText)).length;
+    if (tableCount) warnings.push(`${tableCount} question(s) contain a table (trial balance, balance sheet, data table) - check them in the preview.`);
     return { questions, warnings, pageCount, stats: { total: questions.length, ready, needAttention: questions.length - ready } };
 }
 

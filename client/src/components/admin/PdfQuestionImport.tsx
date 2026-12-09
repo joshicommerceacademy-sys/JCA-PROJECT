@@ -7,6 +7,7 @@ import { getErrorMessage } from "@/api/client"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { QuestionText, hasTable } from "@/components/QuestionText"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
@@ -124,6 +125,9 @@ export default function PdfQuestionImport({ bankId, onDone }: { bankId: number; 
                     : <span className="flex items-center gap-1 text-xs text-destructive"><AlertTriangle className="size-3.5" /> {r.issues[0] || "Fill in the missing fields"}</span>}
                 </div>
                 <Textarea rows={2} value={r.questionText} onChange={(e) => update(i, { questionText: e.target.value })} className="mb-2 text-sm" />
+                {hasTable(r.questionText) && (
+                  <div className="mb-2 rounded-md border bg-muted/30 p-2"><QuestionText text={r.questionText} className="text-sm" /></div>
+                )}
                 <div className="grid gap-2 sm:grid-cols-2">
                   {(["A", "B", "C", "D"] as Letter[]).map((L) => {
                     const key = `option${L}` as "optionA" | "optionB" | "optionC" | "optionD"

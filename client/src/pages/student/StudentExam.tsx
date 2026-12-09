@@ -554,27 +554,32 @@ export default function StudentExam() {
           further changes or come back to review your answers.
         </p>
 
-        <div className="w-full max-w-lg rounded-lg border bg-card p-4 text-left">
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <div className="rounded-md border p-2"><p className="text-xs text-muted-foreground">Total questions</p><p className="text-xl font-bold tabular-nums">{totalQuestions}</p></div>
-            <div className="rounded-md border border-success/40 bg-success/10 p-2"><p className="text-xs text-muted-foreground">Answered</p><p className="text-xl font-bold tabular-nums text-success">{answeredCount}</p></div>
-            <div className="rounded-md border border-destructive/40 bg-destructive/10 p-2"><p className="text-xs text-muted-foreground">Not answered</p><p className="text-xl font-bold tabular-nums text-destructive">{totalQuestions - answeredCount}</p></div>
-          </div>
-          <div className="mt-3 flex max-h-52 flex-col gap-2 overflow-y-auto text-sm">
-            {sections.map((sec) => {
-              const unanswered = sec.questions.map((q, i) => ({ q, n: i + 1 })).filter(({ q }) => !answers[q.id])
-              return (
-                <div key={sec.label} className="border-t pt-2">
-                  <p className="font-medium">{sec.label}: <span className="text-success">{sec.questions.length - unanswered.length} answered</span>, <span className="text-destructive">{unanswered.length} not answered</span></p>
-                  {unanswered.length > 0 && (
-                    <p className="mt-1 flex flex-wrap gap-1">
-                      {unanswered.map(({ q, n }) => <span key={q.id} className="flex size-6 items-center justify-center rounded border border-destructive/40 text-xs tabular-nums text-destructive">{n}</span>)}
-                    </p>
-                  )}
-                </div>
-              )
-            })}
-          </div>
+        <div className="w-full max-w-lg overflow-hidden rounded-lg border bg-card text-left">
+          <table className="w-full text-sm">
+            <thead className="bg-muted/60">
+              <tr>
+                <th className="px-3 py-2 text-left font-semibold">Subject</th>
+                <th className="px-3 py-2 text-right font-semibold">Answered questions</th>
+                <th className="px-3 py-2 text-right font-semibold">Total questions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sections.map((sec) => (
+                <tr key={sec.label} className="border-t">
+                  <td className="px-3 py-2">{sec.label}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{sec.questions.filter((q) => answers[q.id]).length}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{sec.questions.length}</td>
+                </tr>
+              ))}
+              {sections.length > 1 && (
+                <tr className="border-t bg-muted/40 font-semibold">
+                  <td className="px-3 py-2">Total</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{answeredCount}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{totalQuestions}</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </div>
 
         <div className="mt-2 flex gap-3">
@@ -701,14 +706,9 @@ export default function StudentExam() {
                     <p className="flex justify-between"><span><span className="mr-2 inline-block size-2.5 rounded-full border" />Not visited</span><b className="tabular-nums text-foreground">{notVisited}</b></p>
                     <p><span className="mr-2 inline-block size-2.5 rounded-full bg-primary" />Current</p>
                   </div>
-                  <div className="mt-3 grid grid-cols-2 gap-2 text-center text-xs">
-                    <div className="rounded-md border border-success/40 bg-success/10 p-1.5"><p className="text-muted-foreground">Attempted</p><p className="text-base font-bold tabular-nums text-success">{attempted}</p></div>
-                    <div className="rounded-md border border-warning/40 bg-warning/10 p-1.5"><p className="text-muted-foreground">Pending</p><p className="text-base font-bold tabular-nums">{qs.length - attempted}</p></div>
-                  </div>
                 </>
               )
             })()}
-            <p className="mt-3 text-sm">{answeredCount} / {totalQuestions} answered overall, <span className="tabular-nums">{totalQuestions - answeredCount}</span> pending</p>
           </Card>
         </aside>
 

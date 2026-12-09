@@ -3,6 +3,7 @@
 function plainQuestionText(text) {
     return String(text || "")
         .split(/\r?\n/)
+        .map((line) => (/^\s*!\[[^\]]*\]\((data:image\/[a-z]+;base64,[A-Za-z0-9+/=]+|https?:[^)\s]+)\)\s*$/.test(line) ? "[Figure]" : line))
         .filter((line) => !/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line) || !line.includes("|"))
         .map((line) => (/^\s*\|.*\|\s*$/.test(line) ? line.trim().slice(1, -1).split("|").map((c) => c.trim()).join("  |  ") : line))
         .join("\n");
