@@ -32,7 +32,7 @@ async function runExamReminderJob() {
     const rows = await query(`
         SELECT ht.id AS hall_ticket_id, ht.hall_ticket_number, ht.seat_number,
                st.full_name AS student_name, st.email, st.roll_number, st.photo_url, st.signature_url, st.dob,
-               s.name AS standard_name, e.id AS exam_id, e.name AS exam_name, e.exam_date, e.start_time,
+               s.name AS standard_name, e.id AS exam_id, e.name AS exam_name, e.logo_url AS exam_logo_url, e.exam_date, e.start_time,
                e.duration_minutes, c.name AS centre_name, c.address AS centre_address, c.city AS centre_city
         FROM hall_tickets ht
         JOIN students st ON st.id = ht.student_id

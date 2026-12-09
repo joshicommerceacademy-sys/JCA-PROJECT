@@ -49,6 +49,11 @@ async function buildHallTicketPdf(ticket) {
     });
     const qrDataUrl = await QRCode.toDataURL(qrPayload, { margin: 0, width: 300 });
     const qrImage = Buffer.from(qrDataUrl.split(",")[1], "base64");
+    // The logo chosen for this exam is the only logo on the hall ticket (header + faint background copy);
+    // the academy logo is used only when the exam has no logo of its own.
+    let logoBuffer = null;
+    try { logoBuffer = await loadImageBuffer(ticket.exam_logo_url); } catch (_e) { /* use the default */ }
+    if (!logoBuffer && fs.existsSync(LOGO_PATH)) logoBuffer = fs.readFileSync(LOGO_PATH);
     const photoBuffer = await loadImageBuffer(ticket.photo_url);
     const signatureBuffer = await loadImageBuffer(ticket.signature_url);
 
@@ -66,21 +71,22 @@ async function buildHallTicketPdf(ticket) {
         doc.on("end", () => resolve(Buffer.concat(buffers)));
         doc.on("error", reject);
 
-        // Faint JCA logo watermark behind all content (drawn first so everything sits on top).
-        if (fs.existsSync(LOGO_PATH)) {
-            const wmWidth = doc.page.width - 140;
-            const wmHeight = wmWidth * (781 / 1600);
-            doc.save();
-            doc.opacity(0.07);
-            doc.image(LOGO_PATH, 70, (doc.page.height - wmHeight) / 2, { width: wmWidth });
-            doc.restore();
+        // Faint exam-logo watermark behind all content (drawn first so everything sits on top).
+        if (logoBuffer) {
+            try {
+                const wmSize = doc.page.width - 140;
+                doc.save();
+                doc.opacity(0.07);
+                doc.image(logoBuffer, 70, (doc.page.height - wmSize) / 2, { fit: [wmSize, wmSize], align: "center", valign: "center" });
+                doc.restore();
+            } catch (_e) { doc.restore(); }
         }
 
         doc.rect(40, 40, doc.page.width - 80, doc.page.height - 80).stroke("#cccccc");
 
-        // JCA logo, top-left of the header.
-        if (fs.existsSync(LOGO_PATH)) {
-            doc.image(LOGO_PATH, 60, 56, { width: 80 });
+        // The same exam logo, top-left of the header.
+        if (logoBuffer) {
+            try { doc.image(logoBuffer, 60, 56, { fit: [80, 56], align: "center", valign: "center" }); } catch (_e) { /* unreadable image */ }
         }
 
         doc.fontSize(18).font("Helvetica-Bold").text("Joshi's Commerce Academy", 0, 70, { align: "center" });

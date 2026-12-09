@@ -30,6 +30,9 @@ async function saveStudentUploads(studentId, files) {
 // /api/files/students/... URLs, or legacy files under /uploads on disk. Null when missing.
 async function loadImageBuffer(url) {
     if (!url) return null;
+    // Exam logos are stored as data: URLs.
+    const dataUrl = String(url).match(/^data:image\/[a-z+.-]+;base64,(.+)$/is);
+    if (dataUrl) return Buffer.from(dataUrl[1], "base64");
     const m = String(url).match(/^\/api\/files\/students\/(\d+)\/(photo|signature)/);
     if (m) {
         const [row] = await query("SELECT data FROM student_files WHERE student_id = $1 AND kind = $2", [m[1], m[2]]);
