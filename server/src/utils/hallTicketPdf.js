@@ -89,8 +89,11 @@ async function buildHallTicketPdf(ticket) {
             try { doc.image(logoBuffer, 60, 56, { fit: [80, 56], align: "center", valign: "center" }); } catch (_e) { /* unreadable image */ }
         }
 
-        doc.fontSize(18).font("Helvetica-Bold").text("Joshi's Commerce Academy", 0, 70, { align: "center" });
-        doc.fontSize(13).font("Helvetica").fillColor("#555555").text("Examination Hall Ticket", { align: "center" });
+        // Header: academy name, the registered exam name, then the document title (kept clear of the logo on the left).
+        const headX = 150, headW = doc.page.width - 210;
+        doc.fillColor("#000000").fontSize(18).font("Helvetica-Bold").text("Joshi's Commerce Academy", headX, 60, { width: headW, align: "center", lineBreak: false });
+        doc.fontSize(13).font("Helvetica-Bold").fillColor("#1a1a1a").text(String(ticket.registered_exam_name || ticket.exam_name || ""), headX, 84, { width: headW, align: "center", lineBreak: false, ellipsis: true });
+        doc.fontSize(11).font("Helvetica").fillColor("#555555").text("Examination Hall Ticket", headX, 102, { width: headW, align: "center", lineBreak: false });
         doc.fillColor("#000000");
         doc.moveTo(60, 120).lineTo(doc.page.width - 60, 120).stroke("#cccccc");
 

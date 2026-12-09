@@ -7,6 +7,7 @@ const { fmtDate } = require("./dateFormat");
 const SELECT_TICKET_JOIN = `
     SELECT ht.*, st.roll_number, st.full_name AS student_name, st.photo_url, st.signature_url, st.email, st.dob,
            st.standard_id, s.name AS standard_name, e.name AS exam_name, e.logo_url AS exam_logo_url,
+           COALESCE((SELECT re.name FROM registered_exams re WHERE re.id = COALESCE(e.registered_exam_id, st.registered_exam_id)), e.name) AS registered_exam_name,
            e.exam_date, e.start_time, e.duration_minutes, e.password_mode, c.name AS centre_name,
            c.address AS centre_address, c.city AS centre_city
     FROM hall_tickets ht
