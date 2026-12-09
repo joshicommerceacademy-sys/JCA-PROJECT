@@ -4,12 +4,12 @@ import jcaBadge from "@/assets/jca-badge.png"
 // exactly as on the main exam page. 30% larger than before: text 20px -> 26px, logo 50px -> 65px.
 export function ExamBrand({ name, logoUrl }: { name: string; logoUrl?: string | null }) {
   return (
-    <div className="flex w-full items-center justify-center gap-4 bg-primary px-4 py-2.5 text-center text-[26px] leading-tight font-bold text-primary-foreground shadow-sm sm:px-6">
+    <div className="flex w-full items-center justify-center gap-[17.6px] bg-primary px-4 py-[11px] text-center text-[28.6px] leading-tight font-bold text-primary-foreground shadow-sm sm:px-6">
       <img
         src={logoUrl || jcaBadge}
         alt="Exam logo"
         onError={(event) => { event.currentTarget.onerror = null; event.currentTarget.src = jcaBadge }}
-        className="size-[65px] shrink-0 rounded-md bg-white/90 object-contain p-1"
+        className="size-[71.5px] shrink-0 rounded-md bg-white/90 object-contain p-1"
       />
       <span className="tracking-wide">{name}</span>
     </div>

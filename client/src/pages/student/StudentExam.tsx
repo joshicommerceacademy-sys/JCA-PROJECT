@@ -1,7 +1,7 @@
 import * as React from "react"
 import { useNavigate } from "react-router-dom"
 import axios from "axios"
-import { AlertTriangle, Clock, CheckCircle2, Trophy, WifiOff, RefreshCw, Maximize } from "lucide-react"
+import { AlertTriangle, Clock, CheckCircle2, WifiOff, RefreshCw, Maximize } from "lucide-react"
 import { studentApi, type AttemptStart, type AttemptResult } from "@/api/studentApi"
 import { describeDevice, getLocalIp } from "@/lib/deviceInfo"
 import { getErrorMessage } from "@/api/client"
@@ -94,7 +94,7 @@ export default function StudentExam() {
     navigate(target, { replace: true })
   }, [logout, navigate])
   // (No automatic redirect: the candidate stays on the Thank You page until they click the button.)
-  const [result, setResult] = React.useState<AttemptResult | null>(null)
+  const [, setResult] = React.useState<AttemptResult | null>(null)
   const [showResumeScreen, setShowResumeScreen] = React.useState(false)
   const tabHideCount = React.useRef(0)
   const fullscreenExitCount = React.useRef(0)
@@ -534,47 +534,9 @@ export default function StudentExam() {
         <div className="flex size-16 items-center justify-center rounded-full bg-success/10 text-success">
           <CheckCircle2 className="size-8" />
         </div>
-        {submitPending ? (
-          <>
-            <h1 className="text-2xl font-semibold">Exam Completed</h1>
-            <p className="max-w-sm text-muted-foreground">
-              Your exam is submitted on this computer. There is no network right now - your answers are saved here and are
-              sent to the server automatically as soon as the network is available (you can continue with Done).
-            </p>
-          </>
-        ) : (
-          <>
-            <h1 className="text-2xl font-semibold">Thank You!</h1>
-            <p className="max-w-sm text-muted-foreground">
-              {result
-                ? "Your exam has been submitted successfully."
-                : "Your answers have been recorded."}{" "}
-              {(result?.show_provisional_result === false || !result) && "Your result will be declared by the administrator."}
-            </p>
-          </>
-        )}
+        <h1 className="text-2xl font-semibold">Your exam has been submitted successfully.</h1>
 
-        {!submitPending && result?.show_provisional_result && (
-          <Card className="w-full max-w-sm p-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Trophy className="size-5 text-primary" />
-                <div className="text-left">
-                  <p className="text-sm text-muted-foreground">Score</p>
-                  <p className="font-semibold">{result.marks_obtained} / {result.total_marks} ({result.percentage}%)</p>
-                </div>
-              </div>
-              <span className={cn(
-                "rounded-full px-3 py-1 text-xs font-semibold",
-                result.result_status === "passed" ? "bg-success/15 text-success" : "bg-destructive/15 text-destructive"
-              )}>
-                {result.result_status}
-              </span>
-            </div>
-          </Card>
-        )}
-
-        <Button onClick={goToRollSelection}>Done</Button>
+        <Button size="lg" onClick={goToRollSelection}>Thank you</Button>
         </div>
       </div>
     )
@@ -591,6 +553,29 @@ export default function StudentExam() {
           This is your final warning before submitting the exam. Once submitted, you cannot make any
           further changes or come back to review your answers.
         </p>
+
+        <div className="w-full max-w-lg rounded-lg border bg-card p-4 text-left">
+          <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="rounded-md border p-2"><p className="text-xs text-muted-foreground">Total questions</p><p className="text-xl font-bold tabular-nums">{totalQuestions}</p></div>
+            <div className="rounded-md border border-success/40 bg-success/10 p-2"><p className="text-xs text-muted-foreground">Answered</p><p className="text-xl font-bold tabular-nums text-success">{answeredCount}</p></div>
+            <div className="rounded-md border border-destructive/40 bg-destructive/10 p-2"><p className="text-xs text-muted-foreground">Not answered</p><p className="text-xl font-bold tabular-nums text-destructive">{totalQuestions - answeredCount}</p></div>
+          </div>
+          <div className="mt-3 flex max-h-52 flex-col gap-2 overflow-y-auto text-sm">
+            {sections.map((sec) => {
+              const unanswered = sec.questions.map((q, i) => ({ q, n: i + 1 })).filter(({ q }) => !answers[q.id])
+              return (
+                <div key={sec.label} className="border-t pt-2">
+                  <p className="font-medium">{sec.label}: <span className="text-success">{sec.questions.length - unanswered.length} answered</span>, <span className="text-destructive">{unanswered.length} not answered</span></p>
+                  {unanswered.length > 0 && (
+                    <p className="mt-1 flex flex-wrap gap-1">
+                      {unanswered.map(({ q, n }) => <span key={q.id} className="flex size-6 items-center justify-center rounded border border-destructive/40 text-xs tabular-nums text-destructive">{n}</span>)}
+                    </p>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
 
         <div className="mt-2 flex gap-3">
           <Button variant="outline" onClick={() => setView("exam")}>Return to Exam</Button>
@@ -703,13 +688,27 @@ export default function StudentExam() {
                 )
               })}
             </div>
-            <div className="mt-4 flex flex-col gap-1.5 text-xs text-muted-foreground">
-              <p><span className="mr-2 inline-block size-2.5 rounded-full bg-success" />Answered</p>
-              <p><span className="mr-2 inline-block size-2.5 rounded-full bg-warning" />Visited</p>
-              <p><span className="mr-2 inline-block size-2.5 rounded-full bg-primary" />Current</p>
-              <p><span className="mr-2 inline-block size-2.5 rounded-full border" />Not visited</p>
-            </div>
-            <p className="mt-4 text-sm">{answeredCount} / {totalQuestions} answered overall</p>
+            {(() => {
+              const qs = activeSectionData.questions
+              const attempted = qs.filter((q) => answers[q.id]).length
+              const visitedOnly = qs.filter((q, i) => !answers[q.id] && i !== currentIndex && visited.has(q.id)).length
+              const notVisited = qs.filter((q, i) => !answers[q.id] && i !== currentIndex && !visited.has(q.id)).length
+              return (
+                <>
+                  <div className="mt-4 flex flex-col gap-1.5 text-xs text-muted-foreground">
+                    <p className="flex justify-between"><span><span className="mr-2 inline-block size-2.5 rounded-full bg-success" />Answered</span><b className="tabular-nums text-foreground">{attempted}</b></p>
+                    <p className="flex justify-between"><span><span className="mr-2 inline-block size-2.5 rounded-full bg-warning" />Not answered (visited)</span><b className="tabular-nums text-foreground">{visitedOnly}</b></p>
+                    <p className="flex justify-between"><span><span className="mr-2 inline-block size-2.5 rounded-full border" />Not visited</span><b className="tabular-nums text-foreground">{notVisited}</b></p>
+                    <p><span className="mr-2 inline-block size-2.5 rounded-full bg-primary" />Current</p>
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-center text-xs">
+                    <div className="rounded-md border border-success/40 bg-success/10 p-1.5"><p className="text-muted-foreground">Attempted</p><p className="text-base font-bold tabular-nums text-success">{attempted}</p></div>
+                    <div className="rounded-md border border-warning/40 bg-warning/10 p-1.5"><p className="text-muted-foreground">Pending</p><p className="text-base font-bold tabular-nums">{qs.length - attempted}</p></div>
+                  </div>
+                </>
+              )
+            })()}
+            <p className="mt-3 text-sm">{answeredCount} / {totalQuestions} answered overall, <span className="tabular-nums">{totalQuestions - answeredCount}</span> pending</p>
           </Card>
         </aside>
 
