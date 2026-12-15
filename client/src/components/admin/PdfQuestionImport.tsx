@@ -114,7 +114,7 @@ export default function PdfQuestionImport({ bankId, onDone }: { bankId: number; 
             </div>
           </div>
 
-          <div className="flex max-h-[50vh] flex-col gap-3 overflow-y-auto pr-1">
+          <div className="flex max-h-[65vh] flex-col gap-3 overflow-y-auto pr-1">
             {rows.map((r, i) => (
               <div key={i} className={`rounded-lg border p-3 ${isReady(r) ? "" : "border-destructive/50 bg-destructive/5"}`}>
                 <div className="mb-2 flex flex-wrap items-center gap-2">

@@ -2,6 +2,7 @@ import * as React from "react"
 import { useLocation } from "react-router-dom"
 import { RefreshCw } from "lucide-react"
 import { formatClockDate, formatClockTime, useNow } from "@/components/common/LiveClock"
+import { getLocalIp } from "@/lib/deviceInfo"
 
 // The version this browser is running (set from client/package.json at build time).
 const CURRENT_VERSION = __APP_VERSION__
@@ -63,6 +64,20 @@ export function AppVersion() {
   const hasUpdate = !!latest && baseline.current !== null && latest !== baseline.current && latest !== CURRENT_VERSION
   const onLiveExam = pathname === "/student/exam"
 
+  // On the candidate's own exam pages (login through result), show that device's local IP and
+  // screen resolution on the same corner line, on the left - so a device can be identified from
+  // what shows on screen, e.g. if the admin needs to match it against a monitoring report.
+  const [deviceIp, setDeviceIp] = React.useState<string | null>(null)
+  React.useEffect(() => {
+    if (!onExamPages) return
+    let stopped = false
+    getLocalIp().then((ip) => { if (!stopped) setDeviceIp(ip) })
+    return () => { stopped = true }
+  }, [onExamPages])
+  const deviceInfo = onExamPages
+    ? [`IP: ${deviceIp || "unavailable"}`, `Size: ${window.screen.width}×${window.screen.height}`].join(" · ")
+    : null
+
   return (
     <>
       {hasUpdate && !onLiveExam && (
@@ -76,6 +91,15 @@ export function AppVersion() {
           >
             <RefreshCw className={updating ? "size-3.5 animate-spin" : "size-3.5"} /> {updating ? "Updating..." : "Update"}
           </button>
+        </div>
+      )}
+      {deviceInfo && (
+        <div
+          className="pointer-events-none fixed left-2 z-[70] max-w-[60vw] select-none truncate rounded-md border bg-background/90 px-2 py-0.5 text-[11px] font-medium text-foreground/70 shadow-sm backdrop-blur"
+          style={{ bottom: "max(0.25rem, env(safe-area-inset-bottom))" }}
+          aria-label="Device info"
+        >
+          {deviceInfo}
         </div>
       )}
       <div

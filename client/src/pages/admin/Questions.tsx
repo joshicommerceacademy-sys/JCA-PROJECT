@@ -1,7 +1,8 @@
 import * as React from "react"
+import { Link } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { Plus, Trash2, Pencil, BookOpen, Search, Upload, CheckCircle2, XCircle } from "lucide-react"
+import { Plus, Trash2, Pencil, Eye, BookOpen, Search, Upload, CheckCircle2, XCircle } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
 import { getErrorMessage } from "@/api/client"
 import type { QuestionBank, Question } from "@/api/types"
@@ -355,6 +356,9 @@ export default function Questions() {
                       <TableCell className="capitalize">{q.difficulty}</TableCell>
                       <TableCell><Badge variant={q.status === "published" ? "success" : "secondary"}>{q.status}</Badge></TableCell>
                       <TableCell className="text-right">
+                        <Button variant="ghost" size="icon" title="Show question (table/graph, full view)" asChild>
+                          <Link to={`/admin/questions/${q.id}/view`}><Eye className="size-4" /></Link>
+                        </Button>
                         <Button variant="ghost" size="icon" onClick={() => openEditQuestion(q)}><Pencil className="size-4" /></Button>
                         <Button variant="ghost" size="icon" onClick={() => { if (confirm("Delete this question?")) deleteQuestionMutation.mutate(q.id) }}>
                           <Trash2 className="size-4 text-destructive" />
@@ -502,8 +506,10 @@ export default function Questions() {
         </DialogContent>
       </Dialog>
 
+      {/* Bulk import opens full-screen - there's room to read every parsed question (with its
+          table/figure preview) comfortably before importing, rather than scrolling inside a small box. */}
       <Dialog open={importOpen} onOpenChange={setImportOpen}>
-        <DialogContent className="sm:max-w-3xl">
+        <DialogContent className="top-0 left-0 h-[100dvh] max-h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none border-0 p-6 sm:p-8">
           <DialogHeader>
             <DialogTitle>Bulk Import Questions</DialogTitle>
             <DialogDescription>Upload a PDF, or paste questions from a spreadsheet.</DialogDescription>

@@ -99,6 +99,7 @@ export const adminApi = {
 
   questions: {
     list: (params?: Record<string, string>) => unwrap<Question[]>(api.get("/admin/questions", { params })),
+    get: (id: number) => unwrap<Question>(api.get(`/admin/questions/${id}`)),
     create: (body: Record<string, unknown>) => unwrap<Question>(api.post("/admin/questions", body)),
     update: (id: number, body: Record<string, unknown>) => unwrap<Question>(api.put(`/admin/questions/${id}`, body)),
     remove: (id: number) => api.delete(`/admin/questions/${id}`),
@@ -185,6 +186,10 @@ export const adminApi = {
     saveAnswers: (id: number, answers: Record<number, "A" | "B" | "C" | "D" | null>) =>
       unwrap<ExamResult>(api.put(`/admin/results/${id}/answers`, { answers })),
     downloadPdf: (id: number) => api.get(`/admin/results/${id}/pdf`, { responseType: "blob" }),
+    // One combined PDF for every candidate matching the current filters (exam / centre / pass-fail / search):
+    // roll number, name, marks and Pass/Fail for each, used by "Create PDF for All Candidates".
+    downloadAllPdf: (params?: Record<string, string>) =>
+      api.get("/admin/results/pdf-all", { params, responseType: "blob" }),
     // Enable / disable an exam's results on the public Results page (all its batches at once).
     setExamVisibility: (examIds: number[], enabled: boolean, includePdf: boolean) =>
       api.post("/admin/results/exam-visibility", { examIds, enabled, includePdf }),

@@ -56,6 +56,17 @@ router.get(
     })
 );
 
+// A single question in full - used by "Show Question" (the Eye icon in Question Bank > All
+// Questions), which renders it exactly as a candidate would see it, table/graph included.
+router.get(
+    "/:id",
+    asyncHandler(async (req, res) => {
+        const [question] = await query(`${SELECT_QUESTION} WHERE q.id = $1`, [req.params.id]);
+        if (!question) throw new ApiError(404, "Question not found.");
+        res.json({ status: "success", data: question });
+    })
+);
+
 router.post(
     "/",
     asyncHandler(async (req, res) => {

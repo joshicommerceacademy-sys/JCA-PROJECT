@@ -124,6 +124,32 @@ export default function Results() {
   }
 
   const [downloadingId, setDownloadingId] = React.useState<number | null>(null)
+  const [downloadingAll, setDownloadingAll] = React.useState(false)
+
+  // Create PDF for All Candidates: same exam/status/search filters as the list on screen, as one
+  // combined PDF (roll no., name, marks, Pass/Fail for every candidate, plus a pass/fail count).
+  async function downloadAllPdf() {
+    setDownloadingAll(true)
+    try {
+      const response = await adminApi.results.downloadAllPdf({
+        ...(selection ? { examIds: selection.ids.join(",") } : {}),
+        ...(resultStatus !== "all" ? { resultStatus } : {}),
+        ...(debouncedSearch ? { search: debouncedSearch } : {}),
+      })
+      const url = URL.createObjectURL(new Blob([response.data], { type: "application/pdf" }))
+      const link = document.createElement("a")
+      link.href = url
+      link.download = "All-Candidates-Results.pdf"
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      URL.revokeObjectURL(url)
+    } catch (error) {
+      toast.error(getErrorMessage(error))
+    } finally {
+      setDownloadingAll(false)
+    }
+  }
 
   async function downloadPdf(result: ExamResult) {
     setDownloadingId(result.id)
@@ -317,6 +343,9 @@ export default function Results() {
                 <Mail /> Email Selected ({selected.length})
               </Button>
             )}
+            <Button size="sm" variant="outline" disabled={downloadingAll || !list.length} onClick={downloadAllPdf}>
+              <FileDown className="size-4" /> {downloadingAll ? "Preparing..." : "Create PDF for All Candidates"}
+            </Button>
           </div>
           <div className="flex flex-wrap gap-2">
             <div className="relative w-56">

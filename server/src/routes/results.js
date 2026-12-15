@@ -3,6 +3,7 @@ const { query } = require("../db/pool");
 const { asyncHandler, ApiError } = require("../utils/asyncHandler");
 const { requireAdmin } = require("../middleware/auth");
 const { buildResultPdf } = require("../utils/resultPdf");
+const { buildAllCandidatesResultPdf } = require("../utils/allCandidatesResultPdf");
 const { sendMail, sendMailBatch } = require("../utils/mailer");
 const { assertConfirmPassword } = require("../utils/emailGate");
 const { buildSubjectBreakdown } = require("../utils/subjectBreakdown");
@@ -49,41 +50,67 @@ function resultEmailHtml({ studentName, examName, percentage }) {
     `;
 }
 
+// Shared by the results list and the "PDF for all candidates" download below, so both use exactly
+// the same filters (exam, centre, pass/fail, search) that the admin has applied on the Results page.
+function buildResultFilters(reqQuery) {
+    const { examId, examIds, centreId, resultStatus, search } = reqQuery;
+    const clauses = [];
+    const params = [];
+
+    if (examId) {
+        params.push(examId);
+        clauses.push(`ea.exam_id = $${params.length}`);
+    }
+    if (examIds) {
+        const ids = String(examIds).split(",").map(Number).filter(Number.isFinite);
+        params.push(ids);
+        clauses.push(`ea.exam_id = ANY($${params.length}::int[])`);
+    }
+    if (centreId) {
+        params.push(centreId);
+        clauses.push(`st.centre_id = $${params.length}`);
+    }
+    if (resultStatus) {
+        params.push(resultStatus);
+        clauses.push(`ea.result_status = $${params.length}`);
+    }
+    if (search) {
+        params.push(`%${search}%`);
+        clauses.push(`(st.full_name ILIKE $${params.length} OR st.roll_number ILIKE $${params.length})`);
+    }
+
+    return { extra: clauses.length ? `AND ${clauses.join(" AND ")}` : "", params };
+}
+
 router.get(
     "/",
     asyncHandler(async (req, res) => {
-        const { examId, examIds, centreId, resultStatus, search } = req.query;
-        const clauses = [];
-        const params = [];
-
-        if (examId) {
-            params.push(examId);
-            clauses.push(`ea.exam_id = $${params.length}`);
-        }
-        if (examIds) {
-            const ids = String(examIds).split(",").map(Number).filter(Number.isFinite);
-            params.push(ids);
-            clauses.push(`ea.exam_id = ANY($${params.length}::int[])`);
-        }
-        if (centreId) {
-            params.push(centreId);
-            clauses.push(`st.centre_id = $${params.length}`);
-        }
-        if (resultStatus) {
-            params.push(resultStatus);
-            clauses.push(`ea.result_status = $${params.length}`);
-        }
-        if (search) {
-            params.push(`%${search}%`);
-            clauses.push(`(st.full_name ILIKE $${params.length} OR st.roll_number ILIKE $${params.length})`);
-        }
-
-        const extra = clauses.length ? `AND ${clauses.join(" AND ")}` : "";
+        const { extra, params } = buildResultFilters(req.query);
         const results = await query(
             `${SELECT_RESULT} ${extra} ORDER BY ea.submitted_at DESC`,
             params
         );
         res.json({ status: "success", data: results });
+    })
+);
+
+// One combined PDF for every candidate matching the current filters (same ones as the list above):
+// roll number, name, exam, centre, marks obtained / total and Pass / Fail, plus a passed/failed
+// count at the end. Used by the "Create PDF for All Candidates" button on the Results page.
+router.get(
+    "/pdf-all",
+    asyncHandler(async (req, res) => {
+        const { extra, params } = buildResultFilters(req.query);
+        const results = await query(
+            `${SELECT_RESULT} ${extra} ORDER BY st.roll_number ASC`,
+            params
+        );
+        if (!results.length) throw new ApiError(404, "No results match the selected filters.");
+
+        const pdfBuffer = await buildAllCandidatesResultPdf(results);
+        res.setHeader("Content-Type", "application/pdf");
+        res.setHeader("Content-Disposition", `attachment; filename="All-Candidates-Results.pdf"`);
+        res.send(pdfBuffer);
     })
 );
 

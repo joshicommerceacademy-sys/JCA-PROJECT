@@ -103,15 +103,15 @@ async function buildHallTicketPdf(ticket) {
         const rowGap = 20;
 
         const endTime = addMinutes(ticket.start_time, ticket.duration_minutes);
+        // Exam date & time come first, then who the ticket is for. Centre name/address are shown
+        // as their own block just above "Instructions" (see below), not mixed in here.
         const rows = [
+            ["Exam Date", fmtDate(ticket.exam_date)],
+            ["Time", `${ticket.start_time.slice(0, 5)} – ${endTime} (${ticket.duration_minutes} min)`],
             ["Student Name", ticket.student_name],
             ["Roll Number", ticket.roll_number],
             ["Standard", ticket.standard_name || "—"],
             ["Exam", ticket.exam_name],
-            ["Exam Date", fmtDate(ticket.exam_date)],
-            ["Time", `${ticket.start_time.slice(0, 5)} – ${endTime} (${ticket.duration_minutes} min)`],
-            ["Centre", ticket.centre_name || "—"],
-            ["City", ticket.centre_city ? `${ticket.centre_city}, ${ticket.centre_address}` : (ticket.centre_address || "—")],
             ["Hall Ticket No.", ticket.hall_ticket_number],
         ];
 
@@ -141,15 +141,11 @@ async function buildHallTicketPdf(ticket) {
         const photoBoxY = 145;
         const photoSize = 110;
         const photoPath = photoBuffer;
-        doc.rect(photoBoxX, photoBoxY, photoSize, photoSize).stroke("#999999");
+        // Only draw the box (border + image) when a photo actually exists. When it doesn't, nothing
+        // is drawn here at all - no empty "No Photo" placeholder box.
         if (photoPath) {
+            doc.rect(photoBoxX, photoBoxY, photoSize, photoSize).stroke("#999999");
             doc.image(photoPath, photoBoxX + 2, photoBoxY + 2, { width: photoSize - 4, height: photoSize - 4 });
-        } else {
-            doc.fontSize(10).fillColor("#999999").text("No Photo", photoBoxX, photoBoxY + photoSize / 2 - 5, {
-                width: photoSize,
-                align: "center",
-            });
-            doc.fillColor("#000000");
         }
 
         const sigBoxX = photoBoxX;
@@ -157,15 +153,10 @@ async function buildHallTicketPdf(ticket) {
         const sigWidth = photoSize;
         const sigHeight = 55;
         const signaturePath = signatureBuffer;
-        doc.rect(sigBoxX, sigBoxY, sigWidth, sigHeight).stroke("#999999");
+        // Same rule for the signature: only drawn (box + image) when a signature exists.
         if (signaturePath) {
+            doc.rect(sigBoxX, sigBoxY, sigWidth, sigHeight).stroke("#999999");
             doc.image(signaturePath, sigBoxX + 2, sigBoxY + 2, { fit: [sigWidth - 4, sigHeight - 4], align: "center", valign: "center" });
-        } else {
-            doc.fontSize(9).fillColor("#999999").text("No Signature", sigBoxX, sigBoxY + sigHeight / 2 - 4, {
-                width: sigWidth,
-                align: "center",
-            });
-            doc.fillColor("#000000");
         }
 
         const qrSize = 90;
@@ -187,14 +178,30 @@ async function buildHallTicketPdf(ticket) {
         const stepLines = loginSteps(loginLink).map((t, i) => `${i + 1}.  ${t}`);
         const signatureLineY = doc.page.height - 130;
         // Each heading block costs: gap 10 + rule + gap 14 + heading 13 + gap 18 (about 56).
-        const headingsCost = 2 * 56;
-        // Pick the largest body text size (9 down to 7) whose instructions + login steps still fit above the signature lines.
+        // Three heading blocks now: Centre Information, Instructions, How to Login.
+        const headingsCost = 3 * 56;
+        const centreName = ticket.centre_name || "—";
+        const centreAddress = ticket.centre_city ? `${ticket.centre_city}, ${ticket.centre_address || ""}`.replace(/,\s*$/, "") : (ticket.centre_address || "—");
+        // Pick the largest body text size (9 down to 7) whose centre info + instructions + login steps still fit above the signature lines.
         let bodySize = 9;
         for (; bodySize > 7; bodySize -= 0.5) {
             doc.fontSize(bodySize).font("Helvetica");
+            const centreBody = doc.heightOfString(centreName, { width: textW }) + 2 + doc.heightOfString(centreAddress, { width: textW }) + 10;
             const body = [...instructionLines, ...stepLines].reduce((sum, line) => sum + doc.heightOfString(line, { width: textW }) + 3, 0);
-            if (y + headingsCost + body <= signatureLineY - 14) break;
+            if (y + headingsCost + centreBody + body <= signatureLineY - 14) break;
         }
+
+        // Centre Information: its own block, right above Instructions - centre name, then the
+        // address on the line below it.
+        doc.moveTo(60, y).lineTo(doc.page.width - 60, y).stroke("#cccccc");
+        y += 14;
+        doc.fontSize(11).font("Helvetica-Bold").fillColor("#000000").text("Centre Information", labelX, y);
+        y += 16;
+        doc.fontSize(bodySize).font("Helvetica-Bold").text(centreName, labelX, y, { width: textW });
+        y += doc.heightOfString(centreName, { width: textW }) + 2;
+        doc.fontSize(bodySize).font("Helvetica").fillColor("#333333").text(centreAddress, labelX, y, { width: textW });
+        y += doc.heightOfString(centreAddress, { width: textW }) + 10;
+        doc.fillColor("#000000");
 
         doc.moveTo(60, y).lineTo(doc.page.width - 60, y).stroke("#cccccc");
         y += 14;

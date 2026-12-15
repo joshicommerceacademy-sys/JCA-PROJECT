@@ -393,6 +393,19 @@ export default function StudentExam() {
       if (isDevtoolsShortcut) {
         e.preventDefault()
         if (attempt && !submittingRef.current) submit("devtools")
+        return
+      }
+      // Block the keyboard shortcuts for reloading the page (F5, Ctrl/Cmd+R, Ctrl+Shift+R) and
+      // for navigating back/forward (Alt+Left/Right, Backspace outside a text field). This cannot
+      // stop the browser's own reload/back buttons or menu - no website can - but it removes the
+      // accidental, most common ways a candidate reloads mid-exam.
+      const isReloadShortcut =
+        e.key === "F5" ||
+        ((e.ctrlKey || e.metaKey) && (e.key === "r" || e.key === "R")) ||
+        ((e.altKey) && (e.key === "ArrowLeft" || e.key === "ArrowRight"))
+      if (isReloadShortcut) {
+        e.preventDefault()
+        toast.error("Reload is disabled during the exam.")
       }
     }
     document.addEventListener("contextmenu", handleContextMenu)
@@ -402,6 +415,29 @@ export default function StudentExam() {
       document.removeEventListener("keydown", handleKeyDown)
     }
   }, [attempt, submit])
+
+  // Warn before the browser's own reload/close controls are used (the one thing a page can still do -
+  // it cannot silently block them). If a reload does happen anyway, fullscreen is lost by the browser
+  // itself; the effect below asks to return to it as a normal resume, not as a counted violation.
+  React.useEffect(() => {
+    function handleBeforeUnload(e: BeforeUnloadEvent) {
+      if (!attempt || submittingRef.current || view === "thankyou") return
+      e.preventDefault()
+      e.returnValue = ""
+    }
+    window.addEventListener("beforeunload", handleBeforeUnload)
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload)
+  }, [attempt, view])
+
+  // If the exam page is opened or reloaded and the browser isn't in fullscreen (a reload always
+  // drops fullscreen - that is enforced by the browser, not this site), show the plain "Resume in
+  // Fullscreen" screen once, without counting it as a fullscreen-exit offense.
+  React.useEffect(() => {
+    if (attempt && view === "exam" && !document.fullscreenElement && !showResumeScreen) {
+      setShowResumeScreen(true)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt, view])
 
   function selectAnswer(questionId: number, option: string) {
     answersRef.current = { ...answersRef.current, [questionId]: option }
@@ -610,8 +646,14 @@ export default function StudentExam() {
             </div>
           )}
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold leading-tight">{attempt.student.fullName}</p>
-            <p className="text-xs font-mono leading-tight">{attempt.student.rollNumber}</p>
+            <p className="truncate text-sm leading-tight">
+              <span className="mr-1 font-normal text-muted-foreground">Name:</span>
+              <span className="font-semibold">{attempt.student.fullName}</span>
+            </p>
+            <p className="font-mono text-xs leading-tight">
+              <span className="mr-1 font-sans font-normal text-muted-foreground">Roll No:</span>
+              {attempt.student.rollNumber}
+            </p>
           </div>
         </div>
         <div className="flex w-full items-center justify-between gap-2 sm:mr-[10%] sm:w-auto sm:justify-end sm:gap-8">
@@ -650,29 +692,49 @@ export default function StudentExam() {
       </header>
 
       <div className={cn("flex flex-1 flex-col gap-3 overflow-y-auto p-3 pb-10 sm:flex-row sm:gap-4 sm:overflow-hidden sm:p-4 sm:pb-4")}>
-        <aside className="flex w-full shrink-0 flex-col sm:w-56 sm:overflow-y-auto sm:no-scrollbar lg:w-64">
-          <Card className="flex flex-col p-3 sm:p-4">
-            {sections.length > 1 && (
-              <>
-                <div className="flex gap-1 overflow-x-auto sm:flex-col">
-                  {sections.map((s, i) => (
-                    <button
-                      key={s.id}
-                      onClick={() => goTo(i, positions[i])}
-                      className={cn(
-                        "shrink-0 rounded-md px-3 py-2 text-left text-sm transition-colors",
-                        i === activeSection ? "bg-primary font-medium text-primary-foreground" : "text-muted-foreground hover:bg-muted"
-                      )}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="my-3 border-t" />
-              </>
-            )}
+        <aside className="flex w-full shrink-0 flex-col sm:w-56 sm:overflow-hidden lg:w-64">
+          <Card className="flex flex-col p-3 sm:h-full sm:overflow-hidden sm:p-4">
+            {/* Everything above the grid - section tabs and the Answered/Not Answered/Visited key -
+                stays fixed in place; only the numbered question grid below scrolls. */}
+            <div className="shrink-0">
+              {sections.length > 1 && (
+                <>
+                  <div className="flex gap-1 overflow-x-auto sm:flex-col">
+                    {sections.map((s, i) => (
+                      <button
+                        key={s.id}
+                        onClick={() => goTo(i, positions[i])}
+                        className={cn(
+                          "shrink-0 rounded-md px-3 py-2 text-left text-sm transition-colors",
+                          i === activeSection ? "bg-primary font-medium text-primary-foreground" : "text-muted-foreground hover:bg-muted"
+                        )}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="my-3 border-t" />
+                </>
+              )}
 
-            <p className="mb-2 text-sm font-semibold">{activeSectionData.label} Questions</p>
+              {(() => {
+                const qs = activeSectionData.questions
+                const attempted = qs.filter((q) => answers[q.id]).length
+                const visitedOnly = qs.filter((q, i) => !answers[q.id] && i !== currentIndex && visited.has(q.id)).length
+                const notAnswered = qs.length - attempted
+                return (
+                  <div className="mb-3 flex flex-col gap-1.5 text-xs text-muted-foreground">
+                    <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-success" />Answered <b className="tabular-nums text-foreground">({attempted})</b></span>
+                    <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full border" />Not Answered <b className="tabular-nums text-foreground">({notAnswered})</b></span>
+                    <span className="flex items-center gap-1.5"><span className="inline-block size-2.5 rounded-full bg-warning" />Visited <b className="tabular-nums text-foreground">({visitedOnly})</b></span>
+                  </div>
+                )
+              })()}
+
+              <p className="mb-2 text-sm font-semibold">{activeSectionData.label} Questions</p>
+            </div>
+
+            <div className="flex-1 sm:overflow-y-auto sm:pr-1">
             <div className="grid grid-cols-8 gap-1.5 sm:grid-cols-5">
               {activeSectionData.questions.map((q, i) => {
                 const state = i === currentIndex ? "current" : answers[q.id] ? "answered" : visited.has(q.id) ? "visited" : "untouched"
@@ -693,30 +755,18 @@ export default function StudentExam() {
                 )
               })}
             </div>
-            {(() => {
-              const qs = activeSectionData.questions
-              const attempted = qs.filter((q) => answers[q.id]).length
-              const visitedOnly = qs.filter((q, i) => !answers[q.id] && i !== currentIndex && visited.has(q.id)).length
-              const notVisited = qs.filter((q, i) => !answers[q.id] && i !== currentIndex && !visited.has(q.id)).length
-              return (
-                <>
-                  <div className="mt-4 flex flex-col gap-1.5 text-xs text-muted-foreground">
-                    <p className="flex justify-between"><span><span className="mr-2 inline-block size-2.5 rounded-full bg-success" />Answered</span><b className="tabular-nums text-foreground">{attempted}</b></p>
-                    <p className="flex justify-between"><span><span className="mr-2 inline-block size-2.5 rounded-full bg-warning" />Not answered (visited)</span><b className="tabular-nums text-foreground">{visitedOnly}</b></p>
-                    <p className="flex justify-between"><span><span className="mr-2 inline-block size-2.5 rounded-full border" />Not visited</span><b className="tabular-nums text-foreground">{notVisited}</b></p>
-                    <p><span className="mr-2 inline-block size-2.5 rounded-full bg-primary" />Current</p>
-                  </div>
-                </>
-              )
-            })()}
+            </div>
           </Card>
         </aside>
 
         <main className="flex-1 sm:overflow-y-auto sm:no-scrollbar">
           <Card className="flex flex-col p-4 sm:p-5">
-            <p className="mb-1 text-sm text-muted-foreground">
-              {activeSectionData.label}
-            </p>
+            {/* Q.<n> and "Multiple Choice Questions": bold, 10% larger than the regular text-sm
+                (0.875rem) it replaced, i.e. ~0.9625rem, left-aligned (not centered), no divider line. */}
+            <div className="mb-3 flex items-center gap-3 text-left text-[0.9625rem] font-bold text-muted-foreground">
+              <span>Q.{currentQuestionRef.current}</span>
+              <span>Multiple Choice Questions</span>
+            </div>
             <QuestionText text={question.question_text} className="mb-4 text-base font-medium" />
             <div className="flex flex-col gap-2">
               {OPTIONS.map((opt) => {
