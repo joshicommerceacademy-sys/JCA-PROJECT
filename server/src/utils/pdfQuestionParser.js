@@ -9,7 +9,11 @@
 // Anything it cannot read with confidence is returned with an `issues` list so the admin can fix it in
 // the preview before importing - nothing is saved here.
 
+const { looksGarbled, fixDevanagari, normalizeMarathiMarkers, repairOcrLines, createOcr } = require("./devanagari");
+
 const MAX_PAGES = 400;
+// Pages whose Marathi text is broken in the PDF are read with OCR (slow): at most this many pages per import.
+const OCR_MAX_PAGES = 80;
 
 // ---- tables ---------------------------------------------------------------------------------------
 // Rows whose pieces sit in separate columns (trial balance, balance sheet, ledger, data tables) are turned into
@@ -145,6 +149,14 @@ async function extractFigures(pdfjs, page) {
     return figs;
 }
 
+// A gap between two text pieces is a space when it is wider than ~30% of a letter. Devanagari glyphs are drawn one by one
+// with small gaps inside a word, so for them a gap must be about a fifth of the font size to count as a space.
+const DEV_RE = /[\u0900-\u097F]/;
+function spaceGap(charW, item) {
+    if (DEV_RE.test(item.s) && item.size) return Math.max(charW * 0.3, item.size * 0.2);
+    return charW * 0.3;
+}
+
 // ---- 1. PDF -> text lines ---------------------------------------------------------------------
 async function extractLines(buffer) {
     const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -155,6 +167,10 @@ async function extractLines(buffer) {
 
     const pages = [];
     let figureCount = 0, figureSkipped = 0;
+    // Marathi pages whose PDF text is broken are read with OCR. ocr: undefined = not needed yet, null = not available.
+    let ocr;
+    let garbledPages = 0, ocrPages = 0, ocrSkipped = 0;
+    const ocrState = { last: null, inQuestion: false };
     for (let p = 1; p <= doc.numPages; p++) {
         const page = await doc.getPage(p);
         const content = await page.getTextContent();
@@ -165,7 +181,7 @@ async function extractLines(buffer) {
             const x = it.transform[4], y = it.transform[5];
             let row = rows.find((r) => Math.abs(r.y - y) <= 3);
             if (!row) { row = { y, items: [] }; rows.push(row); }
-            row.items.push({ x, w: it.width || 0, s: it.str });
+            row.items.push({ x, w: it.width || 0, s: it.str, size: Math.abs(it.height) || Math.abs(it.transform[3]) || 0 });
         }
         rows.sort((a, b) => b.y - a.y);
         for (const r of rows) {
@@ -181,27 +197,47 @@ async function extractLines(buffer) {
                 else if (!cells.length) cells.push({ x: it.x, w: it.w, s: it.s });
                 else {
                     const c = cells[cells.length - 1];
-                    if (gap > charW * 0.3 && !c.s.endsWith(" ") && !it.s.startsWith(" ")) c.s += " ";
+                    if (gap > spaceGap(charW, it) && !c.s.endsWith(" ") && !it.s.startsWith(" ")) c.s += " ";
                     c.s += it.s;
                     c.w = it.x + it.w - c.x;
                 }
-                if (prevEnd !== null && gap > charW * 0.3 && !text.endsWith(" ") && !it.s.startsWith(" ")) text += " ";
+                if (prevEnd !== null && gap > spaceGap(charW, it) && !text.endsWith(" ") && !it.s.startsWith(" ")) text += " ";
                 text += it.s;
                 prevEnd = it.x + it.w;
             }
             r.cells = cells.map((c) => ({ x: c.x, w: c.w, s: c.s.replace(/\s+/g, " ").trim() })).filter((c) => c.s);
             r.text = text.replace(/\s+/g, " ").trim();
         }
-        const lines = [];
-        const tableLines = tablesFromRows(rows);   // Map<rowIndex, string[] | null>
-        rows.forEach((r, i) => {
-            if (tableLines.has(i)) {
-                const t = tableLines.get(i);
-                if (t) for (const l of t) lines.push({ y: r.y, s: l });
-                return;
-            }
-            if (r.text) lines.push({ y: r.y, s: r.text });
-        });
+        let lines = [];
+        let readByOcr = false;
+        if (looksGarbled(rows.map((r) => r.text).join("\n"))) {
+            garbledPages += 1;
+            if (ocrPages < OCR_MAX_PAGES) {
+                if (ocr === undefined) ocr = await createOcr();
+                if (ocr) {
+                    try {
+                        const read = await ocr.readPage(doc, page);
+                        const fixed = repairOcrLines(read.map((l) => l.text), ocrState);
+                        lines = read.map((l, i) => ({ y: l.y, s: fixed[i] })).filter((l) => l.s);
+                        readByOcr = true;
+                        ocrPages += 1;
+                    } catch (error) {
+                        console.error("[PDF IMPORT] OCR failed on page", p, error.message);
+                    }
+                }
+            } else ocrSkipped += 1;
+        }
+        if (!readByOcr) {
+            const tableLines = tablesFromRows(rows);   // Map<rowIndex, string[] | null>
+            rows.forEach((r, i) => {
+                if (tableLines.has(i)) {
+                    const t = tableLines.get(i);
+                    if (t) for (const l of t) lines.push({ y: r.y, s: fixDevanagari(l) });
+                    return;
+                }
+                if (r.text) lines.push({ y: r.y, s: fixDevanagari(r.text) });
+            });
+        }
         // Pictures (graphs, charts, diagrams) are placed between the lines by their position on the page.
         try {
             const figs = await extractFigures(pdfjs, page);
@@ -212,13 +248,17 @@ async function extractLines(buffer) {
         } catch (_e) { /* a picture that cannot be read is simply left out */ }
         pages.push(lines.map((l) => l.s).filter(Boolean));
     }
+    if (ocr) await ocr.close();
     await doc.destroy();
 
     // Drop running headers / footers (same text on most pages) and bare page numbers.
     const norm = (l) => l.replace(/\d+/g, "#").toLowerCase();
     const freq = new Map();
     for (const lines of pages) for (const l of new Set(lines.map(norm))) freq.set(l, (freq.get(l) || 0) + 1);
-    const repeated = (l) => pages.length >= 3 && l.length < 90 && (freq.get(norm(l)) || 0) >= Math.max(3, Math.ceil(pages.length * 0.6));
+    // "Answer: B" / "उत्तर: C" / option lines repeat on nearly every page and sit at page edges, but they are question
+    // content and must never be dropped as a running header (that lost the answer of the last question of a page).
+    const isContent = (l) => /^\s*(?:ans(?:wer)?|correct|key|(?:योग्य\s*|बरोबर\s*|अचूक\s*)?उत्तर|explanation|स्पष्टीकरण)(?=[\s:\-–=.]|$)/i.test(l) || /^\s*\(?[A-Da-d][).]\s/.test(l);
+    const repeated = (l) => pages.length >= 3 && l.length < 90 && !isContent(l) && (freq.get(norm(l)) || 0) >= Math.max(3, Math.ceil(pages.length * 0.6));
     const out = [];
     for (const lines of pages) {
         lines.forEach((l, i) => {
@@ -228,19 +268,23 @@ async function extractLines(buffer) {
             out.push(l);
         });
     }
-    return { lines: out, pageCount: pages.length, figureCount, figureSkipped };
+    return { lines: out, pageCount: pages.length, figureCount, figureSkipped, garbledPages, ocrPages, ocrSkipped, ocrUnavailable: garbledPages > 0 && ocr === null };
 }
 
 // ---- 2. text lines -> questions -----------------------------------------------------------------
-const Q_START = /^\s*(?:Q(?:uestion)?\s*\.?\s*)?(\d{1,4})\s*[.)\]:\-–]\s*(\S.*)$/i;
-const Q_START_BARE = /^\s*Q(?:uestion)?\s*\.?\s*(\d{1,4})\s+(\S.*)$/i;
+// Question numbers may be written with Devanagari digits (१. २.) and Marathi words (प्र. १ / प्रश्न १).
+const DIGIT = "[\\d\\u0966-\\u096F]";
+const Q_START = new RegExp(`^\\s*(?:(?:Q(?:uestion)?|प्र(?:श्न)?)\\s*\\.?\\s*)?(${DIGIT}{1,4})\\s*[.)\\]:\\-–]\\s*(\\S.*)$`, "i");
+const Q_START_BARE = new RegExp(`^\\s*(?:Q(?:uestion)?|प्र(?:श्न)?)\\s*\\.?\\s*(${DIGIT}{1,4})\\s+(\\S.*)$`, "i");
+const toNumber = (str) => Number(String(str).replace(/[\u0966-\u096F]/g, (d) => d.charCodeAt(0) - 0x0966));
 const OPTION_RE = /(?<![A-Za-z0-9])(?:\(([A-Da-d])\)|([A-Da-d])[.):]|([A-D])\s+[-–]\s)\s*/g;
 const NUM_OPTION_RE = /(?<![A-Za-z0-9])\(([1-4])\)\s*/g;
-const ANSWER_RE = /(?:^|\s)(?:Ans(?:wer)?|Correct(?:\s*(?:Answer|Option|Ans))?|Key)\s*[:\-–=.]*\s*\(?\s*([A-Da-d1-4])\s*\)?(?=\s|$|[.,;)])/i;
-const EXPL_RE = /(?:^|\s)(?:Explanation|Solution|Sol\.?|Rationale)\s*[:\-–]\s*/i;
-const KEY_HEADING = /^\s*(?:answer\s*key|answers?|answer\s*sheet|answer\s*keys?|key|ans\.?\s*key)\s*[:\-–]?\s*$/i;
+// "Ans: B"  "Answer - (c)"  "उत्तर: B"  "योग्य उत्तर: ब"
+const ANSWER_RE = /(?:^|\s)(?:Ans(?:wer)?|Correct(?:\s*(?:Answer|Option|Ans))?|Key|(?:योग्य\s*|बरोबर\s*|अचूक\s*)?उत्तर)\s*[:\-–=.]*\s*\(?\s*([A-Da-d1-4अबकड\u0967-\u096A])\s*\)?(?=\s|$|[.,;)])/i;
+const EXPL_RE = /(?:^|\s)(?:Explanation|Solution|Sol\.?|Rationale|स्पष्टीकरण|स्पष्टिकरण|उकल)\s*[:\-–]\s*/i;
+const KEY_HEADING = /^\s*(?:answer\s*key|answers?|answer\s*sheet|answer\s*keys?|key|ans\.?\s*key|उत्तर\s*सूची|उत्तरे|उत्तर\s*तालिका)\s*[:\-–]?\s*$/i;
 const KEY_PAIR = /(\d{1,4})\s*[.)\-–:=]?\s*\(?\s*([A-Da-d])\s*\)?(?=\s|$|[,;])/g;
-const LETTER = { 1: "A", 2: "B", 3: "C", 4: "D" };
+const LETTER = { 1: "A", 2: "B", 3: "C", 4: "D", "अ": "A", "ब": "B", "क": "C", "ड": "D", "\u0967": "A", "\u0968": "B", "\u0969": "C", "\u096A": "D" };
 
 const clean = (s) => String(s || "").replace(/(\w)-\s*\n\s*([a-z])/g, "$1$2").replace(/\s*\n\s*/g, " ").replace(/\s{2,}/g, " ").trim();
 
@@ -275,6 +319,49 @@ const FIGURE_LINE = /^!\[figure\]\(data:image\/png;base64,[A-Za-z0-9+/=]+\)$/;
 const POINT_LINE = /^\s*(?:\((?:i{1,3}|iv|v|vi{0,3}|ix|x)\)|(?:i{1,3}|iv|v|vi{0,3}|ix|x)[.)]\s|[-•▪●■◆]\s|Statement\s*(?:I|II|1|2)\b|Assertion\b|Reason\b|Given\b|Required\b|From the following\b|Following\b)/i;
 const SLOT = (n) => `\u0001${n}\u0001`;
 
+// Some PDFs flatten a table into one line, e.g.
+//   "Table: Sales (Rs lakh) South: Q1=153, Q2=183 | West: Q1=199, Q2=64 | Central: Q1=29, Q2=96 Which row has ...?"
+// Each "Label: key=value, key=value" segment is one row. Turn that into a real markdown table
+// (caption above it, anything after the last row below it) so the exam page and the preview draw
+// a table instead of a sentence. Returns the replacement lines, or null when the line isn't this shape.
+const INLINE_PAIR = /([A-Za-z][A-Za-z0-9_]*)\s*=\s*(-?\d+(?:,\d{3})*(?:\.\d+)?)/g;
+function expandInlineTable(line) {
+    if (!/\s\|\s/.test(line)) return null;
+    const segments = line.replace(/^\s*table\s*:\s*/i, "").split(/\s+\|\s+/);
+    if (segments.length < 2) return null;
+    const rows = [];
+    let caption = "", trailing = "";
+    segments.forEach((seg, idx) => {
+        // A row segment looks like "Label: key=value, key=value". The last segment may also carry the question stem after its values.
+        const colon = seg.indexOf(":");
+        if (colon < 0) return;
+        let label = seg.slice(0, colon).trim();
+        const body = seg.slice(colon + 1);
+        const pairs = [...body.matchAll(INLINE_PAIR)];
+        if (!pairs.length) return;
+        if (idx === 0) {
+            // The first segment also starts with the caption: the row label is the trailing run of capitalised words.
+            const m = label.match(/((?:[A-Z][\w&().-]*\s*)+)$/);
+            if (!m) return;
+            caption = label.slice(0, label.length - m[1].length).trim();
+            label = m[1].trim();
+        }
+        const lastPair = pairs[pairs.length - 1];
+        const after = body.slice(lastPair.index + lastPair[0].length).trim();
+        if (idx === segments.length - 1 && after) trailing = after;
+        rows.push({ label, pairs: pairs.map((x) => [x[1], x[2]]) });
+    });
+    if (rows.length < 2 || rows.length !== segments.length) return null;
+    const keys = [];
+    rows.forEach((r) => r.pairs.forEach(([k]) => { if (!keys.includes(k)) keys.push(k); }));
+    const table = [
+        `| ${["Row", ...keys].join(" | ")} |`,
+        `|${Array(keys.length + 1).fill("---").join("|")}|`,
+        ...rows.map((r) => `| ${[r.label, ...keys.map((k) => (r.pairs.find(([kk]) => kk === k) || [null, "—"])[1])].join(" | ")} |`),
+    ];
+    return [caption, ...table, trailing].filter((x) => x !== "");
+}
+
 // Question text: normal lines are joined into paragraphs, each point of a long question and each table / figure
 // stays on its own line(s).
 function cleanStem(text, slots) {
@@ -307,8 +394,38 @@ function parseBlock(number, rawIn, keyMap) {
             slots.push(t); raw.push(SLOT(slots.length - 1));
         } else raw.push(rawIn[i]);
     }
-    const text = raw.join("\n");
-    const seq = findOptions(text);
+    let text = raw.join("\n");
+    let seq = findOptions(text);
+    // A long "Table: ... South: Q1=1, Q2=2 | West: ..." line is wrapped over several lines in a PDF, so it is
+    // looked for in the whole question stem (everything before option A), not one line at a time.
+    {
+        const stemEnd = seq ? seq[0].start : text.length;
+        const stem = text.slice(0, stemEnd);
+        let rebuilt = null;
+        if (!stem.includes("\u0001")) {
+            const expanded = expandInlineTable(stem.replace(/\s+/g, " ").trim());
+            if (expanded) {
+                slots.push(expanded.join("\n"));
+                rebuilt = SLOT(slots.length - 1) + "\n";
+            }
+        }
+        if (rebuilt === null) {
+            // Not wrapped: the table may be one whole line among other lines of the stem.
+            let changed = false;
+            const lines = stem.split("\n").map((l) => {
+                if (l.includes("\u0001")) return l;
+                const expanded = expandInlineTable(l);
+                if (!expanded) return l;
+                slots.push(expanded.join("\n")); changed = true;
+                return SLOT(slots.length - 1);
+            });
+            if (changed) rebuilt = lines.join("\n") + (stem.endsWith("\n") ? "" : "\n");
+        }
+        if (rebuilt !== null) {
+            text = rebuilt + text.slice(stemEnd);
+            seq = findOptions(text);
+        }
+    }
     let questionText = text, options = { A: "", B: "", C: "", D: "" }, answer = null, explanation = "";
 
     if (!seq) {
@@ -366,7 +483,8 @@ function parseBlock(number, rawIn, keyMap) {
     };
 }
 
-function parseQuestions(allLines) {
+function parseQuestions(rawLines) {
+    const allLines = rawLines.map(normalizeMarathiMarkers);
     // Answer-key section at the end ("Answer Key" followed by 1-A 2-C ...).
     let lines = allLines;
     let keyMap = null;
@@ -389,7 +507,7 @@ function parseQuestions(allLines) {
     for (const line of lines) {
         const m = Q_START.exec(line) || Q_START_BARE.exec(line);
         if (m) {
-            const n = Number(m[1]);
+            const n = toNumber(m[1]);
             const curComplete = cur && !!findOptions(cur.lines.join("\n"));
             const isNext = n === last + 1 || (!cur && n <= 3) || (curComplete && n > last && n <= last + 5);
             if (isNext) {
@@ -409,7 +527,7 @@ function parseQuestions(allLines) {
 }
 
 async function parsePdfQuestions(buffer) {
-    const { lines, pageCount, figureCount, figureSkipped } = await extractLines(buffer);
+    const { lines, pageCount, figureCount, figureSkipped, garbledPages, ocrPages, ocrSkipped, ocrUnavailable } = await extractLines(buffer);
     if (lines.join(" ").replace(/\s/g, "").length < 20) {
         throw Object.assign(
             new Error("This PDF has no selectable text (it looks like a scanned image). Please upload a text-based PDF, or export it from Word/Google Docs as PDF."),
@@ -424,6 +542,9 @@ async function parsePdfQuestions(buffer) {
         );
     }
     const ready = questions.filter((q) => !q.issues.length).length;
+    if (ocrPages) warnings.push(`${ocrPages} page(s) have Marathi/Hindi text that cannot be copied out of the PDF correctly, so they were read from the page picture (OCR). Please check the Marathi text, the option letters and the answers in the preview.`);
+    if (ocrSkipped) warnings.push(`${ocrSkipped} more page(s) with unreadable Marathi text were not read (limit: ${OCR_MAX_PAGES} pages per import). Import the PDF in parts.`);
+    if (ocrUnavailable) warnings.push(`${garbledPages} page(s) have Marathi text that the PDF does not store correctly, and OCR is not available on this server. Export the PDF again from Word / Google Docs with a Unicode font (Mangal, Nirmala UI, Noto Sans Devanagari) or correct the text in the preview.`);
     if (figureCount) warnings.push(`${figureCount} picture(s) / graph(s) were read from the PDF and attached to their questions.`);
     if (figureSkipped) warnings.push(`${figureSkipped} picture(s) could not be read or were too large - add them to those questions by hand.`);
     const tableCount = questions.filter((q) => /(^|\n)\|.*\|/.test(q.questionText)).length;

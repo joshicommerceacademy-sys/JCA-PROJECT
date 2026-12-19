@@ -16,19 +16,18 @@ import { Checkbox } from "@/components/ui/checkbox"
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs"
-import PdfQuestionImport from "@/components/admin/PdfQuestionImport"
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table"
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
+  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
 
 
-const emptyBankForm = { id: 0, name: "", standardId: "", subject: "", description: "", status: "draft" as "draft" | "published" }
+const emptyBankForm = { id: 0, name: "", standardId: "", subject: "", language: "English", description: "", status: "draft" as "draft" | "published" }
 const emptyQuestionForm = {
   id: 0, bankId: "", questionText: "", optionA: "", optionB: "", optionC: "", optionD: "",
   correctAnswer: "A" as "A" | "B" | "C" | "D", marks: "2", difficulty: "medium" as "easy" | "medium" | "hard",
@@ -58,9 +57,6 @@ export default function Questions() {
   const [tab, setTab] = React.useState("banks")
   const [tableOpen, setTableOpen] = React.useState(false)
   const [selectedIds, setSelectedIds] = React.useState<number[]>([])
-  const [importOpen, setImportOpen] = React.useState(false)
-  const [importBankId, setImportBankId] = React.useState<number | null>(null)
-  const [importText, setImportText] = React.useState("")
 
   const saveBankMutation = useMutation({
     mutationFn: () =>
@@ -145,43 +141,9 @@ export default function Questions() {
     onError: (error) => toast.error(getErrorMessage(error)),
   })
 
-  // Accepts one question per line, fields separated by tabs (pasted straight from a
-  // spreadsheet) or commas: Question, Option A, Option B, Option C, Option D, Correct Answer,
-  // Marks (optional), Difficulty (optional).
-  function parseImportRows(text: string) {
-    return text
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => {
-        const parts = (line.includes("\t") ? line.split("\t") : line.split(",")).map((p) => p.trim())
-        const [questionText, optionA, optionB, optionC, optionD, correctAnswer, marks, difficulty] = parts
-        return { questionText, optionA, optionB, optionC, optionD, correctAnswer, marks, difficulty }
-      })
-  }
-
-  const importMutation = useMutation({
-    mutationFn: () => adminApi.questions.bulkImport(importBankId!, parseImportRows(importText)),
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ["questions"] })
-      queryClient.invalidateQueries({ queryKey: ["question-banks"] })
-      toast.success(
-        `Imported ${result.createdCount} question(s)${result.skipped.length ? `, skipped ${result.skipped.length}` : ""}`
-      )
-      setImportOpen(false)
-      setImportText("")
-    },
-    onError: (error) => toast.error(getErrorMessage(error)),
-  })
-
-  function openImport(bankId: number) {
-    setImportBankId(bankId)
-    setImportText("")
-    setImportOpen(true)
-  }
 
   function openEditBank(b: QuestionBank) {
-    setBankForm({ id: b.id, name: b.name, standardId: String(b.standard_id), subject: b.subject || "", description: b.description || "", status: b.status })
+    setBankForm({ id: b.id, name: b.name, standardId: String(b.standard_id), subject: b.subject || "", language: b.language || "English", description: b.description || "", status: b.status })
     setBankOpen(true)
   }
 
@@ -251,7 +213,7 @@ export default function Questions() {
                 <CardContent className="flex items-center justify-between">
                   <p className="text-sm text-muted-foreground">{b.question_count} question{b.question_count === 1 ? "" : "s"}</p>
                   <div className="flex gap-1">
-                    <Button variant="ghost" size="icon" title="Bulk import questions" onClick={() => openImport(b.id)}><Upload className="size-4" /></Button>
+                    <Button variant="ghost" size="icon" title="Bulk import questions" asChild><Link to={`/admin/questions/${b.id}/import`}><Upload className="size-4" /></Link></Button>
                     <Button variant="ghost" size="icon" onClick={() => openNewQuestion(b.id)}><Plus className="size-4" /></Button>
                     <Button variant="ghost" size="icon" onClick={() => openEditBank(b)}><Pencil className="size-4" /></Button>
                     <Button variant="ghost" size="icon" onClick={() => { if (confirm(`Delete bank "${b.name}" and all its questions?`)) deleteBankMutation.mutate(b.id) }}>
@@ -395,6 +357,21 @@ export default function Questions() {
               <Input value={bankForm.subject} onChange={(e) => setBankForm({ ...bankForm, subject: e.target.value })} placeholder="Type subject name (e.g. Accountancy)" required />
             </div>
             <div className="flex flex-col gap-1.5">
+              <Label>Language</Label>
+              {/* The language this bank's questions are written in. Used when the bank is added to a multi-language exam. */}
+              <Input
+                list="bank-languages"
+                value={bankForm.language}
+                onChange={(e) => setBankForm({ ...bankForm, language: e.target.value })}
+                placeholder="English, Hindi, Marathi..."
+                required
+              />
+              <datalist id="bank-languages">
+                {Array.from(new Set(["English", ...((banks || []) as QuestionBank[]).map((b) => b.language || "English")])).map((l) => <option key={l} value={l} />)}
+              </datalist>
+              <p className="text-xs text-muted-foreground">Pick the language of this bank. Add a new bank per language.</p>
+            </div>
+            <div className="flex flex-col gap-1.5">
               <Label>Description</Label>
               <Textarea value={bankForm.description} onChange={(e) => setBankForm({ ...bankForm, description: e.target.value })} />
             </div>
@@ -409,7 +386,7 @@ export default function Questions() {
               </Select>
             </div>
             <DialogFooter>
-              <Button type="submit" disabled={saveBankMutation.isPending}>{saveBankMutation.isPending ? "Saving..." : "Save"}</Button>
+              <Button type="submit" disabled={saveBankMutation.isPending}>{saveBankMutation.isPending ? (bankForm.id ? "Saving..." : "Adding Question Bank...") : (bankForm.id ? "Save" : "Add Question Bank")}</Button>
             </DialogFooter>
           </form>
         </DialogContent>
@@ -503,46 +480,6 @@ export default function Questions() {
               <Button type="submit" disabled={saveQuestionMutation.isPending}>{saveQuestionMutation.isPending ? "Saving..." : "Save"}</Button>
             </DialogFooter>
           </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Bulk import opens full-screen - there's room to read every parsed question (with its
-          table/figure preview) comfortably before importing, rather than scrolling inside a small box. */}
-      <Dialog open={importOpen} onOpenChange={setImportOpen}>
-        <DialogContent className="top-0 left-0 h-[100dvh] max-h-[100dvh] w-screen max-w-none translate-x-0 translate-y-0 overflow-y-auto rounded-none border-0 p-6 sm:p-8">
-          <DialogHeader>
-            <DialogTitle>Bulk Import Questions</DialogTitle>
-            <DialogDescription>Upload a PDF, or paste questions from a spreadsheet.</DialogDescription>
-          </DialogHeader>
-          <Tabs defaultValue="pdf">
-            <TabsList>
-              <TabsTrigger value="pdf">Upload PDF</TabsTrigger>
-              <TabsTrigger value="paste">Paste / CSV</TabsTrigger>
-            </TabsList>
-            <TabsContent value="pdf" className="pt-3">
-              {importBankId && <PdfQuestionImport bankId={importBankId} onDone={() => setImportOpen(false)} />}
-            </TabsContent>
-            <TabsContent value="paste" className="pt-3">
-              <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); importMutation.mutate() }}>
-                <p className="text-sm text-muted-foreground">
-                  One question per line, fields separated by tabs (paste straight from a spreadsheet) or commas: Question, Option A,
-                  Option B, Option C, Option D, Correct Answer (A-D), Marks (optional), Difficulty (optional).
-                </p>
-                <Textarea
-                  rows={10}
-                  placeholder={"What is 2+2?, 3, 4, 5, 6, B, 2, easy"}
-                  value={importText}
-                  onChange={(e) => setImportText(e.target.value)}
-                  required
-                />
-                <DialogFooter>
-                  <Button type="submit" disabled={importMutation.isPending || !importText.trim()}>
-                    {importMutation.isPending ? "Importing..." : "Import"}
-                  </Button>
-                </DialogFooter>
-              </form>
-            </TabsContent>
-          </Tabs>
         </DialogContent>
       </Dialog>
     </div>

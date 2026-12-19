@@ -21,6 +21,7 @@ import { ExamBrand } from "@/components/student/ExamBrand"
 import ExamCalculator from "@/components/student/ExamCalculator"
 import { QuestionText } from "@/components/QuestionText"
 import { savePendingSubmit, clearPendingSubmit } from "@/lib/pendingSubmit"
+import { getChosenLanguage, clearChosenLanguage } from "@/lib/examLanguage"
 
 const OPTIONS = ["A", "B", "C", "D"] as const
 
@@ -85,6 +86,7 @@ export default function StudentExam() {
     // The button click is allowed to (re)enter fullscreen, so the next page is fullscreen as well.
     if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {})
     const examId = attemptRef.current?.exam.id ?? readSelection().examId
+    clearChosenLanguage()
     saveSelection({ rollNumber: undefined })
     const target = examId ? `/student/login/roll?examId=${examId}` : "/student/login"
     // Signing out empties the session, and the protected route would then send the candidate to the Select Exam page.
@@ -122,7 +124,7 @@ export default function StudentExam() {
   React.useEffect(() => {
     initServerClock()
     studentApi
-      .startAttempt()
+      .startAttempt(getChosenLanguage())
       .then((data) => {
         attemptIdRef.current = data.attemptId
         setAttempt(data)
@@ -571,6 +573,13 @@ export default function StudentExam() {
           <CheckCircle2 className="size-8" />
         </div>
         <h1 className="text-2xl font-semibold">Your exam has been submitted successfully.</h1>
+        {/* Waiting page: confirms the paper that was attempted, until results are published. */}
+        {attempt?.language && (
+          <p className="text-base text-muted-foreground">
+            Language attempted: <span className="font-semibold text-foreground">{attempt.language}</span>
+          </p>
+        )}
+        <p className="max-w-md text-sm text-muted-foreground">Please wait. Your result will be announced by the institute.</p>
 
         <Button size="lg" onClick={goToRollSelection}>Thank you</Button>
         </div>

@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/dialog"
 import jcaBadge from "@/assets/jca-badge.png"
 import { buildInstructions } from "@/lib/instructions"
+import { clearChosenLanguage } from "@/lib/examLanguage"
 
 export default function StudentInstructions() {
   useDisableCopy()
@@ -36,6 +37,8 @@ export default function StudentInstructions() {
 
   React.useEffect(() => {
     if (data) saveSelection({ examName: data.exam.name, rollNumber: data.student.rollNumber })
+    // A language picked earlier in this tab (another candidate / another exam) must never carry over.
+    if (data) clearChosenLanguage()
   }, [data])
 
   // Next opens the exam-password prompt; the summary page is only reachable once it checks out.
@@ -45,7 +48,12 @@ export default function StudentInstructions() {
     try {
       await studentApi.verifyExamPassword(examPassword)
       setAskPassword(false)
-      navigate("/student/exam-summary", { state: { passwordVerified: true } })
+      // Multi-language exam (and not resuming an attempt that already has its language): choose the language first.
+      if (data?.multiLanguageEnabled && !data.resuming) {
+        navigate("/student/language", { state: { passwordVerified: true } })
+      } else {
+        navigate("/student/exam-summary", { state: { passwordVerified: true } })
+      }
     } catch (err) {
       toast.error(getErrorMessage(err))
     } finally {

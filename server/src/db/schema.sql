@@ -759,3 +759,16 @@ ALTER TABLE registered_exams ADD COLUMN IF NOT EXISTS photo_field BOOLEAN NOT NU
 ALTER TABLE registered_exams ADD COLUMN IF NOT EXISTS signature_field BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE registered_exams ADD COLUMN IF NOT EXISTS gender_field BOOLEAN NOT NULL DEFAULT true;
 ALTER TABLE registered_exams ADD COLUMN IF NOT EXISTS address_field BOOLEAN NOT NULL DEFAULT true;
+
+-- ----------------------------------------------------------------
+-- MULTIPLE LANGUAGES (v1.3.1). Additive: every existing row keeps 'English' and the
+-- exam stays single-language unless multi_language_enabled is switched on.
+-- ----------------------------------------------------------------
+ALTER TABLE question_banks ADD COLUMN IF NOT EXISTS language VARCHAR(40) NOT NULL DEFAULT 'English';
+ALTER TABLE exams ADD COLUMN IF NOT EXISTS multi_language_enabled BOOLEAN NOT NULL DEFAULT false;
+-- A section (one subject from one bank) belongs to one language. With multi-language on, the same
+-- subject can appear once per language; the candidate picks a language and only that language's
+-- sections are served to them.
+ALTER TABLE exam_sections ADD COLUMN IF NOT EXISTS language VARCHAR(40) NOT NULL DEFAULT 'English';
+-- The language the candidate chose when the attempt was started (NULL for single-language exams).
+ALTER TABLE exam_attempts ADD COLUMN IF NOT EXISTS language VARCHAR(40);

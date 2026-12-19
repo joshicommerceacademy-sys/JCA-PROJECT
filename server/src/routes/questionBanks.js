@@ -24,16 +24,16 @@ router.get(
 router.post(
     "/",
     asyncHandler(async (req, res) => {
-        const { name, standardId, subject, description, status } = req.body;
+        const { name, standardId, subject, description, status, language } = req.body;
         if (!name || !standardId) throw new ApiError(400, "Name and standard are required.");
 
         const [existing] = await query("SELECT id FROM question_banks WHERE lower(name) = lower($1)", [name]);
         if (existing) throw new ApiError(409, "A question bank with this name already exists.");
 
         const [bank] = await query(
-            `INSERT INTO question_banks (name, standard_id, subject, description, status)
-             VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-            [name, standardId, subject || null, description || null, status || "draft"]
+            `INSERT INTO question_banks (name, standard_id, subject, description, status, language)
+             VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+            [name, standardId, subject || null, description || null, status || "draft", String(language || "English").trim() || "English"]
         );
         res.status(201).json({ status: "success", data: bank });
     })
@@ -42,7 +42,7 @@ router.post(
 router.put(
     "/:id",
     asyncHandler(async (req, res) => {
-        const { name, standardId, subject, description, status } = req.body;
+        const { name, standardId, subject, description, status, language } = req.body;
         if (!name || !standardId) throw new ApiError(400, "Name and standard are required.");
 
         const dup = await query(
@@ -53,8 +53,8 @@ router.put(
 
         const [bank] = await query(
             `UPDATE question_banks SET name = $1, standard_id = $2, subject = $3, description = $4,
-                status = $5, updated_at = now() WHERE id = $6 RETURNING *`,
-            [name, standardId, subject || null, description || null, status || "draft", req.params.id]
+                status = $5, language = COALESCE($7, language), updated_at = now() WHERE id = $6 RETURNING *`,
+            [name, standardId, subject || null, description || null, status || "draft", req.params.id, language ? String(language).trim() || null : null]
         );
         if (!bank) throw new ApiError(404, "Question bank not found.");
         res.json({ status: "success", data: bank });

@@ -14,6 +14,10 @@ export interface StudentInstructions {
   remainingMinutes: number | null
   remainingSeconds: number | null
   answeredCount: number | null
+  // Multiple Language: false for a single-language exam. languages = the choices offered.
+  multiLanguageEnabled?: boolean
+  languages?: string[]
+  language?: string | null
 }
 
 export interface AttemptQuestion {
@@ -33,6 +37,7 @@ export interface AttemptSection {
 }
 
 export interface AttemptStart {
+  language?: string | null
   attemptId: number
   startedAt: string
   endsAt: string
@@ -105,12 +110,14 @@ export const studentApi = {
   examAccessPassword: (examId: string) =>
     unwrap<{ accessPassword: string }>(api.get("/student/login/exam-password", { params: { examId } })),
   verifyExamPassword: (password: string) => api.post("/student/verify-exam-password", { password }),
-  instructions: () => unwrap<StudentInstructions>(api.get("/student/instructions")),
+  instructions: (language?: string | null) =>
+    unwrap<StudentInstructions>(api.get("/student/instructions", { params: language ? { language } : undefined })),
   // Tells the admin (bell + Attendance page) that the candidate did something suspicious; fire and forget.
   reportDevice: (device: string, localIp: string | null) => api.post("/student/attempt/device", { device, localIp }).catch(() => undefined),
   reportSecurityEvent: (reason: "tab_switch" | "fullscreen_exit" | "devtools", questionNumber?: number) =>
     api.post("/student/attempt/security-event", { reason, questionNumber }).catch(() => undefined),
-  startAttempt: () => unwrap<AttemptStart>(api.post("/student/attempt/start")),
+  startAttempt: (language?: string | null) =>
+    unwrap<AttemptStart>(api.post("/student/attempt/start", language ? { language } : {})),
   saveAnswer: (questionId: number, selectedOption: string) =>
     api.put("/student/attempt/answer", { questionId, selectedOption }),
   // "Clear Response": removes the saved answer of one question.

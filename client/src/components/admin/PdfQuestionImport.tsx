@@ -26,8 +26,13 @@ interface Row {
   include: boolean
 }
 
+// Marathi / Hindi text that a PDF did not store correctly shows up as control characters or Latin letters inside
+// Devanagari words. Such a question is not importable until the text has been corrected here.
+const GARBLED = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uE000-\uF8FF\uFFFD]|[\u0900-\u097F][\u0180-\u024F\u00B7\u0192]|[\u0180-\u024F\u00B7\u0192][\u0900-\u097F]/
+const isGarbled = (r: Row) => GARBLED.test([r.questionText, r.optionA, r.optionB, r.optionC, r.optionD].join("\n"))
+
 const isReady = (r: Row) =>
-  !!r.questionText.trim() && !!r.optionA.trim() && !!r.optionB.trim() && !!r.optionC.trim() && !!r.optionD.trim() && !!r.correctAnswer
+  !!r.questionText.trim() && !!r.optionA.trim() && !!r.optionB.trim() && !!r.optionC.trim() && !!r.optionD.trim() && !!r.correctAnswer && !isGarbled(r)
 
 // Upload a text-based PDF -> the questions found in it are shown for review (edit the text, pick a missing
 // answer, untick what you do not want) -> Import adds them to the question bank. The PDF is not stored.
@@ -77,10 +82,11 @@ export default function PdfQuestionImport({ bankId, onDone }: { bankId: number; 
     <div className="flex flex-col gap-4">
       <div className="rounded-lg border border-dashed p-4 text-sm">
         <p className="mb-2 text-muted-foreground">
-          Upload a PDF with numbered questions (<span className="font-mono">1.</span> or <span className="font-mono">Q1.</span>) and options
-          <span className="font-mono"> A) B) C) D)</span> (or <span className="font-mono">(a) (b) (c) (d)</span>, <span className="font-mono">(1)-(4)</span>).
-          The correct answer is read from lines like <span className="font-mono">Answer: B</span>, a tick after the option, or an
-          <span className="font-mono"> Answer Key</span> at the end. Scanned (image-only) PDFs cannot be read.
+          Upload a PDF with numbered questions (<span className="font-mono">1.</span>, <span className="font-mono">Q1.</span>, <span className="font-mono">प्र. १</span>) and options
+          <span className="font-mono"> A) B) C) D)</span> (or <span className="font-mono">(a) (b) (c) (d)</span>, <span className="font-mono">(1)-(4)</span>, <span className="font-mono">अ) ब) क) ड)</span>).
+          The correct answer is read from lines like <span className="font-mono">Answer: B</span> / <span className="font-mono">उत्तर: B</span>, a tick after the option, or an
+          <span className="font-mono"> Answer Key</span> at the end. Marathi and English both work. A PDF that stores Marathi badly is read from the page
+          picture (this takes a few seconds per page) - always check the Marathi in the list below before importing. Scanned (image-only) PDFs cannot be read.
         </p>
         <input
           ref={inputRef}
@@ -114,7 +120,7 @@ export default function PdfQuestionImport({ bankId, onDone }: { bankId: number; 
             </div>
           </div>
 
-          <div className="flex max-h-[65vh] flex-col gap-3 overflow-y-auto pr-1">
+          <div className="flex flex-col gap-3">
             {rows.map((r, i) => (
               <div key={i} className={`rounded-lg border p-3 ${isReady(r) ? "" : "border-destructive/50 bg-destructive/5"}`}>
                 <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -122,7 +128,7 @@ export default function PdfQuestionImport({ bankId, onDone }: { bankId: number; 
                   <Badge variant="outline">Q{r.number}</Badge>
                   {isReady(r)
                     ? <span className="flex items-center gap-1 text-xs text-green-600"><CheckCircle2 className="size-3.5" /> Ready</span>
-                    : <span className="flex items-center gap-1 text-xs text-destructive"><AlertTriangle className="size-3.5" /> {r.issues[0] || "Fill in the missing fields"}</span>}
+                    : <span className="flex items-center gap-1 text-xs text-destructive"><AlertTriangle className="size-3.5" /> {isGarbled(r) ? "Marathi text was not read correctly - correct it here" : r.issues[0] || "Fill in the missing fields"}</span>}
                 </div>
                 <Textarea rows={2} value={r.questionText} onChange={(e) => update(i, { questionText: e.target.value })} className="mb-2 text-sm" />
                 {hasTable(r.questionText) && (

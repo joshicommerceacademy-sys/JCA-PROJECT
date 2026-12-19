@@ -164,6 +164,8 @@ export const adminApi = {
     start: (id: number) => unwrap<Exam>(api.put(`/admin/exams/${id}/start`)),
     stop: (id: number, password: string) => api.post(`/admin/exams/${id}/stop`, { password }),
     setSections: (id: number, sections: Record<string, unknown>[]) => api.post(`/admin/exams/${id}/sections`, { sections }),
+    // Multiple Language switch (off = a normal single-language exam).
+    setMultiLanguage: (id: number, enabled: boolean) => api.put(`/admin/exams/${id}/multi-language`, { enabled }),
     pullProgress: (id: number) =>
       unwrap<{ state: "idle" | "running" | "done" | "failed"; startedAt?: string; completedAt?: string; durationMs?: number; sections: { ordinal: number; status: "pending" | "running" | "done"; bankId: number; questionCount: number; pulled: number }[] }>(
         api.get(`/admin/exams/${id}/pull-progress`)

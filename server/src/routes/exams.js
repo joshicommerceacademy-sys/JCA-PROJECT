@@ -72,8 +72,17 @@ function parseCloseMinutes(value) {
 }
 
 function validateSections(sectionList) {
-    if (sectionList.length > 4) {
-        throw new ApiError(400, "Pick at most 4 subject sections.");
+    // At most 4 subject sections per language (an exam with banks in several languages can have 4 per language).
+    const perLanguage = {};
+    for (const section of sectionList) {
+        const lang = String(section.language || "English").trim() || "English";
+        perLanguage[lang] = (perLanguage[lang] || 0) + 1;
+    }
+    if (Object.keys(perLanguage).length > 8) {
+        throw new ApiError(400, "An exam can have at most 8 languages.");
+    }
+    if (Object.values(perLanguage).some((n) => n > 4)) {
+        throw new ApiError(400, "Pick at most 4 subject sections per language.");
     }
     for (const section of sectionList) {
         const hasManualPick = Array.isArray(section.questionIds) && section.questionIds.length > 0;
@@ -94,7 +103,7 @@ async function resolveSections(sectionList) {
     const resolvedSections = [];
     for (const section of sectionList) {
         const [bank] = await query(
-            "SELECT id, name, subject FROM question_banks WHERE id = $1 AND status = 'published'",
+            "SELECT id, name, subject, language FROM question_banks WHERE id = $1 AND status = 'published'",
             [section.bankId]
         );
         if (!bank) throw new ApiError(400, `Question bank ${section.bankId} was not found or isn't published.`);
@@ -113,6 +122,7 @@ async function resolveSections(sectionList) {
             }
             resolvedSections.push({
                 bankId: bank.id,
+                language: section.language || bank.language || "English",
                 subjectLabel: bank.subject || bank.name,
                 questionIds: section.questionIds,
             });
@@ -130,6 +140,7 @@ async function resolveSections(sectionList) {
         const chosen = shuffle(eligibleQuestions).slice(0, Math.min(section.questionCount, eligibleQuestions.length));
         resolvedSections.push({
             bankId: bank.id,
+            language: section.language || bank.language || "English",
             subjectLabel: bank.subject || bank.name,
             questionIds: chosen.map((q) => q.id),
         });
@@ -147,9 +158,9 @@ async function insertSections(client, examId, resolvedSections, sectionList, sta
         if (section.questionIds.length < sectionList[s].questionCount) shortfall = true;
 
         const sectionResult = await client.query(
-            `INSERT INTO exam_sections (exam_id, bank_id, subject_label, question_count, ordinal, manual_pick)
-             VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-            [examId, section.bankId, section.subjectLabel, section.questionIds.length, s + 1, Array.isArray(sectionList[s].questionIds) && sectionList[s].questionIds.length > 0]
+            `INSERT INTO exam_sections (exam_id, bank_id, subject_label, question_count, ordinal, manual_pick, language)
+             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
+            [examId, section.bankId, section.subjectLabel, section.questionIds.length, s + 1, Array.isArray(sectionList[s].questionIds) && sectionList[s].questionIds.length > 0, section.language || "English"]
         );
         const sectionId = sectionResult.rows[0].id;
 
@@ -163,6 +174,19 @@ async function insertSections(client, examId, resolvedSections, sectionList, sta
     }
     return shortfall;
 }
+
+// Multiple Language switch of a scheduled exam (set in Schedule Exam / Edit Exam). Off = a normal single-language
+// exam: candidates are never asked to choose a language and every section is served. On = after the exam password the
+// candidate picks one of the exam's languages and gets only that language's questions.
+router.put(
+    "/:id/multi-language",
+    asyncHandler(async (req, res) => {
+        const enabled = req.body.enabled === true || req.body.enabled === "true";
+        const [exam] = await query("UPDATE exams SET multi_language_enabled = $2, updated_at = now() WHERE id = $1 RETURNING id, multi_language_enabled", [req.params.id, enabled]);
+        if (!exam) throw new ApiError(404, "Exam not found.");
+        res.json({ status: "success", data: { id: exam.id, multiLanguageEnabled: exam.multi_language_enabled } });
+    })
+);
 
 router.get(
     "/",

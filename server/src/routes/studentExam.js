@@ -54,11 +54,15 @@ function withVisibility(row, exam) {
 //    numbers: the candidate gets the block of the bank that belongs to their seat (bank of 200, exam of
 //    50: first seat -> questions 1-50, next seat -> 51-100, ...), shuffled within the block.
 // Section boundaries never move, only the order within each subject does.
-async function buildQuestionOrder(exam, student) {
-    const sectionRows = await query(
-        "SELECT id, bank_id, question_count, manual_pick FROM exam_sections WHERE exam_id = $1 ORDER BY ordinal",
+async function buildQuestionOrder(exam, student, language) {
+    let sectionRows = await query(
+        "SELECT id, bank_id, question_count, manual_pick, language FROM exam_sections WHERE exam_id = $1 ORDER BY ordinal",
         [exam.id]
     );
+    // Multiple Language exam: only the sections in the candidate's chosen language are theirs.
+    if (exam.multi_language_enabled && language) {
+        sectionRows = sectionRows.filter((r) => r.language === language);
+    }
     const order = [];
     if (sectionRows.length) {
         const seatIndex = exam.seat_number_required ? await getSeatIndex(student, exam.id) : null;
@@ -180,7 +184,7 @@ router.get(
         // has a live attempt with its own deadline — the instructions page must show *that*
         // remaining time, not the exam's nominal duration, or it reads as if the timer reset.
         const [attempt] = await query(
-            "SELECT ends_at, (SELECT COUNT(*) FROM exam_attempt_answers a WHERE a.attempt_id = exam_attempts.id) AS answered_count FROM exam_attempts WHERE student_id = $1 AND exam_id = $2 AND status = 'in_progress'",
+            "SELECT ends_at, language, (SELECT COUNT(*) FROM exam_attempt_answers a WHERE a.attempt_id = exam_attempts.id) AS answered_count FROM exam_attempts WHERE student_id = $1 AND exam_id = $2 AND status = 'in_progress'",
             [student.id, exam.id]
         );
         const resuming = !!attempt;
@@ -193,9 +197,19 @@ router.get(
         // Subject-wise breakdown of the exam's fixed question set, for the pre-exam summary
         // page — shown before the attempt exists, so this comes from exam_sections (the
         // scheduled question set), not from buildSubjectBreakdown (which needs an attempt).
-        const sectionRows = await query(
-            "SELECT subject_label, question_count FROM exam_sections WHERE exam_id = $1 ORDER BY ordinal",
+        const languageRows = await query(
+            "SELECT DISTINCT language FROM exam_sections WHERE exam_id = $1 ORDER BY language",
             [exam.id]
+        );
+        const languages = languageRows.map((r) => r.language);
+        // Multiple Language applies only when the admin enabled it for this exam (Schedule Exam / Edit Exam).
+        const isMultiLanguage = !!exam.multi_language_enabled;
+        const requestedLanguage = typeof req.query.language === "string" ? req.query.language : null;
+        const languageFilter = isMultiLanguage && requestedLanguage ? requestedLanguage : null;
+        const sectionRows = await query(
+            `SELECT subject_label, question_count FROM exam_sections
+             WHERE exam_id = $1 AND ($2::text IS NULL OR language = $2) ORDER BY ordinal`,
+            [exam.id, languageFilter]
         );
 
         res.json({
@@ -219,7 +233,12 @@ router.get(
                     compensateLateLogin: exam.compensate_late_login !== false,
                 },
                 sections: sectionRows.map((s) => ({ label: s.subject_label, questionCount: s.question_count })),
-                totalQuestions: Number(totalQuestions),
+                totalQuestions: languageFilter
+                    ? sectionRows.reduce((n, s) => n + Number(s.question_count), 0)
+                    : Number(totalQuestions),
+                multiLanguageEnabled: isMultiLanguage,
+                languages,
+                language: resuming ? attempt.language || null : languageFilter,
                 resuming,
                 remainingMinutes,
                 remainingSeconds,
@@ -239,6 +258,18 @@ router.post(
             "SELECT * FROM exam_attempts WHERE student_id = $1 AND exam_id = $2",
             [student.id, exam.id]
         );
+
+        // Multiple Language exam: the candidate must pick one of the languages offered. A
+        // resumed attempt keeps the language it was started in.
+        // An attempt that was started before the switch went on keeps its single paper (no language).
+        let language = attempt?.language || null;
+        if (exam.multi_language_enabled && !attempt) {
+            const offered = (await query("SELECT DISTINCT language FROM exam_sections WHERE exam_id = $1", [exam.id])).map((r) => r.language);
+            language = String(req.body?.language || "").trim() || null;
+            if (!language || !offered.includes(language)) {
+                throw new ApiError(400, "Please choose one of the exam languages.");
+            }
+        }
 
         if (attempt?.status === "submitted") {
             throw new ApiError(403, "You have already submitted this exam.");
@@ -271,11 +302,11 @@ router.post(
             // requests (e.g. an accidental double-click) both see no existing attempt;
             // the loser falls through to re-fetch the winner's row instead of crashing.
             const [created] = await query(
-                `INSERT INTO exam_attempts (student_id, exam_id, started_at, ends_at)
-                 VALUES ($1, $2, now(), $3)
+                `INSERT INTO exam_attempts (student_id, exam_id, started_at, ends_at, language)
+                 VALUES ($1, $2, now(), $3, $4)
                  ON CONFLICT (student_id, exam_id) DO NOTHING
                  RETURNING *`,
-                [student.id, exam.id, endsAt]
+                [student.id, exam.id, endsAt, language]
             );
             if (created) {
                 attempt = created;
@@ -288,7 +319,7 @@ router.post(
         }
 
         if (!attempt.question_order) {
-            const order = await buildQuestionOrder(exam, student);
+            const order = await buildQuestionOrder(exam, student, attempt.language || language);
             await query("UPDATE exam_attempts SET question_order = $1 WHERE id = $2", [order, attempt.id]);
             attempt.question_order = order;
         }
@@ -316,6 +347,7 @@ router.post(
             status: "success",
             data: {
                 attemptId: attempt.id,
+                language: attempt.language || null,
                 startedAt: attempt.started_at,
                 endsAt: attempt.ends_at,
                 exam: { id: exam.id, name: exam.name, seatingEnabled: !!exam.seat_number_required, durationMinutes: exam.duration_minutes, logoUrl: exam.logo_url, showPhotoSignature: !!exam.show_photo_signature, calculatorAllowed: !!exam.calculator_allowed, submitButtonAfterMinutes: Number(exam.submit_button_after_minutes || 0) },

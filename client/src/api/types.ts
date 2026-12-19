@@ -27,6 +27,8 @@ export interface Standard {
 
 export interface Exam {
   id: number
+  // Multiple Language switch: candidates choose the paper language after the exam password.
+  multi_language_enabled?: boolean
   name: string
   standard_id: number
   standard_name: string
@@ -151,6 +153,7 @@ export interface QuestionBank {
   standard_id: number
   standard_name: string
   subject: string | null
+  language?: string
   description: string | null
   status: "draft" | "published"
   question_count: number

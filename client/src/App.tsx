@@ -29,6 +29,8 @@ const StudentRegistrationForm = React.lazy(() => import("@/pages/student/Student
 const StudentFindTracking = React.lazy(() => import("@/pages/student/StudentFindTracking"))
 const ResultExams = React.lazy(() => import("@/pages/student/ResultExams"))
 const ResultView = React.lazy(() => import("@/pages/student/ResultView"))
+const ResultCandidate = React.lazy(() => import("@/pages/student/ResultCandidate"))
+const StudentLanguage = React.lazy(() => import("@/pages/student/StudentLanguage"))
 const StudentTrack = React.lazy(() => import("@/pages/student/StudentTrack"))
 const DeskLogin = React.lazy(() => import("@/pages/desk/DeskLogin"))
 const DeskVerification = React.lazy(() => import("@/pages/desk/DeskVerification"))
@@ -41,6 +43,7 @@ const ExamsHub = React.lazy(() => import("@/pages/admin/ExamsHub"))
 const AttendanceCandidate = React.lazy(() => import("@/pages/admin/AttendanceCandidate"))
 const Questions = React.lazy(() => import("@/pages/admin/Questions"))
 const QuestionView = React.lazy(() => import("@/pages/admin/QuestionView"))
+const QuestionImport = React.lazy(() => import("@/pages/admin/QuestionImport"))
 const Results = React.lazy(() => import("@/pages/admin/Results"))
 const Reports = React.lazy(() => import("@/pages/admin/Reports"))
 const RegistrationExamCandidates = React.lazy(() => import("@/pages/admin/RegistrationExamCandidates"))
@@ -90,6 +93,7 @@ function App() {
           <Route path="/admin/exams/schedule/:id" element={<ExamDetail />} />
           <Route path="/admin/questions" element={<Questions />} />
           <Route path="/admin/questions/:id/view" element={<QuestionView />} />
+          <Route path="/admin/questions/:id/import" element={<QuestionImport />} />
           <Route path="/admin/reports" element={<Reports />} />
           <Route path="/admin/reports/registrations/:registeredExamId" element={<RegistrationExamCandidates />} />
           <Route path="/admin/results" element={<Results />} />
@@ -113,6 +117,7 @@ function App() {
       <Route path="/student/find-tracking" element={<StudentFindTracking />} />
       <Route path="/results" element={<ResultExams />} />
       <Route path="/results/:examId" element={<ResultView />} />
+      <Route path="/results/:examId/candidate" element={<ResultCandidate />} />
       <Route path="/student/track" element={<StudentTrack />} />
       <Route path="/student/track/:applicationId" element={<StudentTrack />} />
       <Route path="/student/registered" element={<Navigate to="/student/track" replace />} />
@@ -125,6 +130,7 @@ function App() {
       <Route path="/student/login/password" element={<StudentLoginPassword />} />
       <Route element={<ProtectedStudentRoute />}>
         <Route path="/student/instructions" element={<StudentInstructions />} />
+        <Route path="/student/language" element={<StudentLanguage />} />
         <Route path="/student/exam-summary" element={<StudentExamSummary />} />
         <Route path="/student/exam" element={<StudentExam />} />
         <Route path="/student/result" element={<StudentResult />} />

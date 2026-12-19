@@ -34,8 +34,8 @@ const emptyForm = {
   compensateLateLogin: true, negativeMarking: false, seatNumberRequired: false, showPhotoSignature: false, calculatorAllowed: false, livePhotoCapture: false, verificationCloseMinutes: "", verificationOpenMinutes: "", passwordMode: "dob", ownPassword: "", rollNumberSource: "auto",
 }
 
-type SectionForm = { bankId: string; mode: "random" | "manual"; questionCount: string; questionIds: number[] }
-const emptySection: SectionForm = { bankId: "", mode: "random", questionCount: "10", questionIds: [] }
+type SectionForm = { bankId: string; mode: "random" | "manual"; questionCount: string; questionIds: number[]; language: string }
+const emptySection: SectionForm = { bankId: "", mode: "random", questionCount: "10", questionIds: [], language: "" }
 
 // Two separate pages share this component: "registered" (register exam names) and "schedule" (schedule exams).
 export default function Exams({ view = "schedule" }: { view?: "registered" | "schedule" }) {
@@ -59,8 +59,11 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
   const [editingExam, setEditingExam] = React.useState<any>(null)
   const [editForm, setEditForm] = React.useState({ name: "", centreIds: [] as string[], examDate: "", startTime: "", durationMinutes: "60", passingMarks: "", notes: "", seatNumberRequired: false, showPhotoSignature: false, livePhotoCapture: false, calculatorAllowed: false, rollNumberSource: "auto", verificationCloseMinutes: "", verificationOpenMinutes: "", passwordMode: "dob", ownPassword: "" })
 
+  const [createMultiLanguage, setCreateMultiLanguage] = React.useState(false)
+  const [editMultiLanguage, setEditMultiLanguage] = React.useState(false)
+
   const sectionsIncomplete = sections.some((s) =>
-    !s.bankId || (s.mode === "random" ? !s.questionCount : s.questionIds.length === 0)
+    !s.bankId || (createMultiLanguage && !s.language) || (s.mode === "random" ? !s.questionCount : s.questionIds.length === 0)
   )
 
   const createMutation = useMutation({
@@ -77,10 +80,11 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
         submitButtonAfterMinutes: Number(form.submitButtonAfterMinutes),
         sections: sections.map((s) =>
           s.mode === "manual"
-            ? { bankId: Number(s.bankId), questionIds: s.questionIds }
-            : { bankId: Number(s.bankId), questionCount: Number(s.questionCount) }
+            ? { bankId: Number(s.bankId), questionIds: s.questionIds, language: s.language || undefined }
+            : { bankId: Number(s.bankId), questionCount: Number(s.questionCount), language: s.language || undefined }
         ),
       })
+      if (createMultiLanguage) await adminApi.exams.setMultiLanguage(exam.id, true)
       // A logo is optional and uploaded as a separate step right after creation succeeds —
       // if this upload fails, the exam itself was still created successfully.
       if (logoFile) {
@@ -101,6 +105,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
       setOpen(false)
       setForm(emptyForm)
       setSections([])
+      setCreateMultiLanguage(false)
       setExtraSlots([])
       setLogoFile(null)
     },
@@ -125,18 +130,18 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
   const bankMutation = useMutation({
     mutationFn: () => adminApi.exams.setSections(bankExam.id, bankSections.map((s) =>
       s.mode === "manual"
-        ? { bankId: Number(s.bankId), questionIds: s.questionIds }
-        : { bankId: Number(s.bankId), questionCount: Number(s.questionCount) }
+        ? { bankId: Number(s.bankId), questionIds: s.questionIds, language: s.language || undefined }
+        : { bankId: Number(s.bankId), questionCount: Number(s.questionCount), language: s.language || undefined }
     )),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["exams"] })
-      toast.success("Question bank linked")
+      toast.success(bankExam?.multi_language_enabled ? "Question bank added" : "Question bank linked")
       setPullDone(true)
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   })
   const bankIncomplete = bankSections.some((s) =>
-    !s.bankId || (s.mode === "random" ? !s.questionCount : s.questionIds.length === 0)
+    !s.bankId || (!!bankExam?.multi_language_enabled && !s.language) || (s.mode === "random" ? !s.questionCount : s.questionIds.length === 0)
   )
   const scheduledRegIds = new Set((exams || []).map((e) => e.registered_exam_id).filter(Boolean))
   const unscheduledRegistered = (registered || []).filter((r) => !scheduledRegIds.has(r.id))
@@ -155,12 +160,17 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
     setPullDone(false)
   }
   const editMutation = useMutation({
-    mutationFn: () => adminApi.exams.update(editingExam.id, { ...editForm, centreId: editForm.centreIds[0], centreIds: editForm.centreIds.map(Number), durationMinutes: Number(editForm.durationMinutes) }),
+    mutationFn: async () => {
+      const result = await adminApi.exams.update(editingExam.id, { ...editForm, centreId: editForm.centreIds[0], centreIds: editForm.centreIds.map(Number), durationMinutes: Number(editForm.durationMinutes) })
+      if (editMultiLanguage !== !!editingExam.multi_language_enabled) await adminApi.exams.setMultiLanguage(editingExam.id, editMultiLanguage)
+      return result
+    },
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ["exams"] }); toast.success("Exam details and centres updated"); setEditingExam(null) },
     onError: (error) => toast.error(getErrorMessage(error)),
   })
   function openEdit(exam: any) {
     setEditingExam(exam)
+    setEditMultiLanguage(!!exam.multi_language_enabled)
     setEditForm({
       name: exam.name || "",
       centreIds: centres?.filter(c => (exam.centre_name || "").split(" / ").includes(c.name)).map(c => String(c.id)) || (exam.centre_id ? [String(exam.centre_id)] : []),
@@ -659,7 +669,16 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
                 Shown next to the exam name on the student exam page. If not set, the academy's default logo is used.
               </p>
             </div>
-            <SectionsEditor sections={sections} setSections={setSections} banks={banks} allowNone />
+            <div className="flex items-center justify-between gap-3 rounded-lg border p-3 sm:col-span-2">
+              <div>
+                <p className="text-sm font-medium">Multiple Language</p>
+                <p className="text-xs text-muted-foreground">Enabled: candidates choose a language after the exam password and get only that language's questions. Disabled: a normal single-language exam.</p>
+              </div>
+              <Button type="button" size="sm" variant={createMultiLanguage ? "default" : "outline"} onClick={() => { setCreateMultiLanguage((v) => !v); setSections([]) }}>
+                {createMultiLanguage ? "Enabled" : "Disabled"}
+              </Button>
+            </div>
+            <SectionsEditor key={String(createMultiLanguage)} sections={sections} setSections={setSections} banks={banks} allowNone multiLanguage={createMultiLanguage} />
             <div className="flex flex-col gap-1.5 sm:col-span-2">
               <Label>Notes</Label>
               <Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
@@ -681,7 +700,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
         <DialogContent className="sm:max-w-xl">
           <DialogHeader><DialogTitle>Question Bank — {bankExam?.name}</DialogTitle></DialogHeader>
           <form className="grid grid-cols-1 gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); bankMutation.mutate() }}>
-            <SectionsEditor sections={bankSections} setSections={setBankSections} banks={banks} />
+            <SectionsEditor key={`${bankExam?.id}-${bankExam?.multi_language_enabled ? 1 : 0}`} sections={bankSections} setSections={setBankSections} banks={banks} multiLanguage={!!bankExam?.multi_language_enabled} />
             {(bankMutation.isPending || pullDone) && pull && pull.sections.length > 0 && (() => {
               const done = pull.sections.filter((x) => x.status === "done").length
               const percent = Math.round((done / pull.sections.length) * 100)
@@ -699,7 +718,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
                       const bank = banks?.find((b) => b.id === x.bankId)
                       return (
                         <li key={x.ordinal} className="flex items-center justify-between gap-2">
-                          <span>{x.ordinal}. {bank?.name || `Bank ${x.bankId}`}</span>
+                          <span>{x.ordinal}. {bank?.name || `Bank ${x.bankId}`}{bankExam?.multi_language_enabled && bank?.language ? ` (${bank.language})` : ""}</span>
                           {x.status === "running" && <span className="font-medium text-success">Running</span>}
                           {x.status === "pending" && <span className="text-muted-foreground">Pending</span>}
                           {x.status === "done" && <span className="font-medium">Done · {x.pulled} questions</span>}
@@ -722,7 +741,7 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
               {pullDone ? (
                 <Button type="button" onClick={closeBank}>Close</Button>
               ) : (
-                <Button type="submit" disabled={bankMutation.isPending || bankIncomplete}>{bankMutation.isPending ? "Processing..." : "Link Question Bank"}</Button>
+                <Button type="submit" disabled={bankMutation.isPending || bankIncomplete}>{bankMutation.isPending ? "Processing..." : bankExam?.multi_language_enabled ? "Add Question Bank" : "Link Question Bank"}</Button>
               )}
             </DialogFooter>
           </form>
@@ -753,6 +772,15 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
             <div className="flex items-center gap-2"><Switch id="editLive" checked={editForm.livePhotoCapture} onCheckedChange={(c) => setEditForm({ ...editForm, livePhotoCapture: c })} /><Label htmlFor="editLive" className="font-normal">Live Photo Capture</Label></div>
             <div className="flex items-center gap-2"><Switch id="editCalc" checked={editForm.calculatorAllowed} onCheckedChange={(c) => setEditForm({ ...editForm, calculatorAllowed: c })} /><Label htmlFor="editCalc" className="font-normal">Calculator on the exam page</Label></div>
             <RollNumberSourceField idPrefix="edit" value={editForm.rollNumberSource} reg={registered?.find((r) => r.id === editingExam?.registered_exam_id)} onChange={(v) => setEditForm({ ...editForm, rollNumberSource: v })} />
+            <div className="flex items-center justify-between gap-3 rounded-lg border p-3">
+              <div>
+                <p className="text-sm font-medium">Multiple Language</p>
+                <p className="text-xs text-muted-foreground">After changing this, add the question banks again (Library icon).</p>
+              </div>
+              <Button type="button" size="sm" variant={editMultiLanguage ? "default" : "outline"} onClick={() => setEditMultiLanguage((v) => !v)}>
+                {editMultiLanguage ? "Enabled" : "Disabled"}
+              </Button>
+            </div>
             <PasswordModeField idPrefix="edit" mode={editForm.passwordMode} own={editForm.ownPassword} onChange={(m, o) => setEditForm({ ...editForm, passwordMode: m, ownPassword: o })} />
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-primary" checked={editForm.showPhotoSignature} onChange={e => setEditForm({ ...editForm, showPhotoSignature: e.target.checked })} />Show candidate photo and signature on the exam page</label>
             <div className="grid gap-1"><Label>Notes</Label><Textarea value={editForm.notes} onChange={e => setEditForm({ ...editForm, notes: e.target.value })} /></div>
@@ -837,106 +865,140 @@ function PasswordModeField({
   )
 }
 
+// The exam's question banks, arranged by language: "Number of Languages" (1-8) blocks, each with "Number of Subjects"
+// (1-4) subjects whose banks come from that block's language. The flat list is language-major
+// (language 1: subjects 1..S, then language 2: subjects 1..S ...), which is what the server stores.
+const MAX_LANGUAGES = 8
 function SectionsEditor({
-  sections, setSections, banks, allowNone,
+  sections, setSections, banks, allowNone, multiLanguage,
 }: {
   sections: SectionForm[]
   setSections: React.Dispatch<React.SetStateAction<SectionForm[]>>
   banks: any[] | undefined
   allowNone?: boolean
+  // Off: the classic form (subjects and their question banks, no languages). On: languages, each with its own subjects.
+  multiLanguage?: boolean
 }) {
-  function setSubjectCount(countStr: string) {
-    const count = Number(countStr)
+  const [langCount, setLangCount] = React.useState(1)
+  const [subjectCount, setSubjectCount] = React.useState(sections.length)
+  // Languages the question banks are written in.
+  const knownLanguages = Array.from(new Set([...(banks || []).map((b: any) => b.language || "English"), "English"]))
+
+  // Rebuilds the flat list for a new number of languages / subjects, keeping what was already filled in.
+  function resize(nextLangs: number, nextSubjects: number) {
     setSections((prev) => {
-      const next = [...prev]
-      while (next.length < count) next.push({ ...emptySection })
-      next.length = count
+      const next: SectionForm[] = []
+      for (let li = 0; li < nextLangs; li++) {
+        const lang = subjectCount > 0 && li < langCount ? prev[li * subjectCount]?.language || "" : ""
+        for (let si = 0; si < nextSubjects; si++) {
+          const old = li < langCount && si < subjectCount ? prev[li * subjectCount + si] : undefined
+          next.push(old ? { ...old, language: lang || old.language } : { ...emptySection, language: lang })
+        }
+      }
       return next
     })
+    setLangCount(nextLangs)
+    setSubjectCount(nextSubjects)
   }
+  const patch = (i: number, change: Partial<SectionForm>) => setSections((prev) => prev.map((s, idx) => (idx === i ? { ...s, ...change } : s)))
+  const blockLanguage = (li: number) => sections[li * subjectCount]?.language || ""
+  function setBlockLanguage(li: number, language: string) {
+    setSections((prev) => prev.map((s, idx) => (Math.floor(idx / subjectCount) === li ? { ...s, language, bankId: "", questionIds: [] } : s)))
+  }
+
   return (
     <>
-            <div className="flex flex-col gap-1.5">
-              <Label>Number of Subjects</Label>
-              <Select value={String(sections.length)} onValueChange={setSubjectCount}>
-                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+      <div className="flex flex-col gap-1.5">
+        <Label>Number of Subjects{multiLanguage && langCount > 1 ? " (per language)" : ""}</Label>
+        <Select value={String(subjectCount)} onValueChange={(v) => resize(langCount, Number(v))}>
+          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {(allowNone ? [0, 1, 2, 3, 4] : [1, 2, 3, 4]).map((n) => <SelectItem key={n} value={String(n)}>{n === 0 ? "None - add question bank later" : n}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      {multiLanguage ? (
+      <div className="flex flex-col gap-1.5">
+        <Label>Number of Languages</Label>
+        <Select value={String(langCount)} onValueChange={(v) => resize(Number(v), subjectCount)}>
+          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {Array.from({ length: MAX_LANGUAGES }, (_, n) => n + 1).map((n) => <SelectItem key={n} value={String(n)}>{n}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      ) : <div className="hidden sm:block" />}
+      {subjectCount > 0 && Array.from({ length: langCount }, (_, li) => {
+        const language = blockLanguage(li)
+        const usedElsewhere = new Set(Array.from({ length: langCount }, (_, k) => k).filter((k) => k !== li).map(blockLanguage).filter(Boolean))
+        return (
+          <React.Fragment key={li}>
+            {multiLanguage && <div className="flex flex-col gap-1.5 border-t pt-3 sm:col-span-2">
+              <Label>Language {li + 1} — Select Language</Label>
+              <Select value={language} onValueChange={(v) => setBlockLanguage(li, v)}>
+                <SelectTrigger className="w-full sm:w-1/2"><SelectValue placeholder="Select language" /></SelectTrigger>
                 <SelectContent>
-                  {(allowNone ? [0, 1, 2, 3, 4] : [1, 2, 3, 4]).map((n) => <SelectItem key={n} value={String(n)}>{n === 0 ? "None - add question bank later" : n}</SelectItem>)}
+                  {knownLanguages.filter((l) => !usedElsewhere.has(l)).map((l) => <SelectItem key={l} value={l}>{l}</SelectItem>)}
                 </SelectContent>
               </Select>
-            </div>
-            <div className="hidden sm:block" />
-            {sections.map((section, i) => (
-              <React.Fragment key={i}>
-                <div className="flex flex-col gap-1.5">
-                  <Label>Subject {i + 1} — Question Bank</Label>
-                  <Select
-                    value={section.bankId}
-                    onValueChange={(v) =>
-                      setSections((prev) => prev.map((s, idx) => {
-                        if (idx !== i) return s
+            </div>}
+            {Array.from({ length: subjectCount }, (_, si) => {
+              const i = li * subjectCount + si
+              const section = sections[i]
+              if (!section) return null
+              const label = multiLanguage && langCount > 1 ? `${language || `Language ${li + 1}`} · Subject ${si + 1}` : `Subject ${si + 1}`
+              return (
+                <React.Fragment key={si}>
+                  <div className="flex flex-col gap-1.5">
+                    <Label>{label} — Question Bank</Label>
+                    <Select
+                      disabled={!!multiLanguage && !language}
+                      value={section.bankId}
+                      onValueChange={(v) => {
                         const bank = banks?.find((b) => String(b.id) === v)
                         // By default the whole bank is linked.
-                        return { ...s, bankId: v, questionIds: [], mode: "random", questionCount: String(bank?.question_count ?? s.questionCount) }
-                      }))
-                    }
-                  >
-                    <SelectTrigger className="w-full"><SelectValue placeholder="Select question bank" /></SelectTrigger>
-                    <SelectContent>
-                      {banks?.map((b) => (
-                        <SelectItem key={b.id} value={String(b.id)}>
-                          {b.name} — {b.subject || "No subject"} ({b.question_count} published)
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <Label>Questions from this subject</Label>
-                    <div className="flex gap-1">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={section.mode === "random" ? "default" : "outline"}
-                        onClick={() => setSections((prev) => prev.map((s, idx) => (idx === i ? { ...s, mode: "random" } : s)))}
-                      >
-                        Random count
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={section.mode === "manual" ? "default" : "outline"}
-                        onClick={() => setSections((prev) => prev.map((s, idx) => (idx === i ? { ...s, mode: "manual" } : s)))}
-                      >
-                        Choose specific
-                      </Button>
-                    </div>
+                        patch(i, { bankId: v, language: (multiLanguage && language) || bank?.language || "English", questionIds: [], mode: "random", questionCount: String(bank?.question_count ?? section.questionCount) })
+                      }}
+                    >
+                      <SelectTrigger className="w-full"><SelectValue placeholder={multiLanguage && !language ? "Select language first" : "Select question bank"} /></SelectTrigger>
+                      <SelectContent>
+                        {(multiLanguage && language ? banks?.filter((b) => (b.language || "English") === language) : banks)?.map((b) => (
+                          <SelectItem key={b.id} value={String(b.id)}>
+                            {b.name} — {b.subject || "No subject"} ({b.question_count} published)
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </div>
-                  {section.mode === "random" ? (
-                    <>
-                      <Input
-                        type="number"
-                        min={1}
-                        max={5000}
-                        value={section.questionCount}
-                        onChange={(e) => setSections((prev) => prev.map((s, idx) => (idx === i ? { ...s, questionCount: e.target.value } : s)))}
-                        required
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        Linked: {bankSizeOf(banks, section.bankId)} · Asked: {section.questionCount || 0}
-                      </p>
-                    </>
-                  ) : (
-                    <SectionQuestionPicker
-                      bankId={section.bankId}
-                      selected={section.questionIds}
-                      onChange={(ids) => setSections((prev) => prev.map((s, idx) => (idx === i ? { ...s, questionIds: ids } : s)))}
-                    />
-                  )}
-                </div>
-              </React.Fragment>
-            ))}
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <Label>Questions from this subject</Label>
+                      <div className="flex gap-1">
+                        <Button type="button" size="sm" variant={section.mode === "random" ? "default" : "outline"} onClick={() => patch(i, { mode: "random" })}>
+                          Random count
+                        </Button>
+                        <Button type="button" size="sm" variant={section.mode === "manual" ? "default" : "outline"} onClick={() => patch(i, { mode: "manual" })}>
+                          Choose specific
+                        </Button>
+                      </div>
+                    </div>
+                    {section.mode === "random" ? (
+                      <>
+                        <Input type="number" min={1} max={5000} value={section.questionCount} onChange={(e) => patch(i, { questionCount: e.target.value })} required />
+                        <p className="text-xs text-muted-foreground">
+                          Linked: {bankSizeOf(banks, section.bankId)} · Asked: {section.questionCount || 0}
+                        </p>
+                      </>
+                    ) : (
+                      <SectionQuestionPicker bankId={section.bankId} selected={section.questionIds} onChange={(ids) => patch(i, { questionIds: ids })} />
+                    )}
+                  </div>
+                </React.Fragment>
+              )
+            })}
+          </React.Fragment>
+        )
+      })}
     </>
   )
 }

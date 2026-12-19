@@ -17,11 +17,16 @@ import {
 } from "@/components/ui/dialog"
 import { useBlockBack } from "@/hooks/useBlockBack"
 import { SelectionBanner, saveSelection } from "@/components/student/SelectionBanner"
+import { getChosenLanguage } from "@/lib/examLanguage"
 
 export default function StudentExamSummary() {
   useDisableCopy()
   const navigate = useNavigate()
-  const { data, isLoading, error } = useQuery({ queryKey: ["student-instructions"], queryFn: () => studentApi.instructions() })
+  const chosenLanguage = getChosenLanguage()
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["student-instructions", chosenLanguage],
+    queryFn: () => studentApi.instructions(chosenLanguage),
+  })
   const [starting, setStarting] = React.useState(false)
   const [earlyError, setEarlyError] = React.useState<string | null>(null)
   const [resumeConfirm, setResumeConfirm] = React.useState(false)
@@ -30,6 +35,12 @@ export default function StudentExamSummary() {
   React.useEffect(() => {
     initServerClock()
   }, [])
+  // A Multiple Language exam must not show the whole paper: go and choose the language first.
+  React.useEffect(() => {
+    if (data && data.multiLanguageEnabled && !data.resuming && !chosenLanguage) {
+      navigate("/student/language", { replace: true, state: { passwordVerified: true } })
+    }
+  }, [data, chosenLanguage, navigate])
   React.useEffect(() => {
     if (data) saveSelection({ examName: data.exam.name, logoUrl: data.exam.logoUrl ?? null, rollNumber: data.student.rollNumber })
   }, [data])
@@ -113,6 +124,12 @@ export default function StudentExamSummary() {
                 <p className="text-muted-foreground">Candidate</p>
                 <p className="font-medium">{data.student.fullName}</p>
               </div>
+              {data.multiLanguageEnabled && data.language && (
+                <div>
+                  <p className="text-muted-foreground">Language</p>
+                  <p className="font-medium">{data.language}</p>
+                </div>
+              )}
               <div className="flex items-center gap-2">
                 <ListChecks className="size-4 text-primary" />
                 <div>
