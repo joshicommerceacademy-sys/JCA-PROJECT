@@ -124,10 +124,11 @@ export default function StudentExamSummary() {
                 <p className="text-muted-foreground">Candidate</p>
                 <p className="font-medium">{data.student.fullName}</p>
               </div>
-              {data.multiLanguageEnabled && data.language && (
+              {/* The language the paper is in: the chosen one, or - when the exam has no language choice - the exam's language */}
+              {(data.languageLabel || data.language) && (
                 <div>
                   <p className="text-muted-foreground">Language</p>
-                  <p className="font-medium">{data.language}</p>
+                  <p className="font-medium">{data.languageLabel || data.language}</p>
                 </div>
               )}
               <div className="flex items-center gap-2">

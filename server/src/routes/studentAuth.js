@@ -99,9 +99,10 @@ router.get(
 router.get(
     "/exams",
     asyncHandler(async (req, res) => {
-        // An exam shows up here from its scheduled start time (or the moment an admin clicks
-        // Start Exam, if earlier) until 1 hour after it ends — independent of whether any student
-        // has been granted exam access yet. A pending reappear keeps its exam listed regardless.
+        // An exam shows up here only after an admin has clicked "Start Batch" (started_at is set) - scheduling an
+        // exam, or reaching its scheduled time, does not list it. It stays listed until 1 hour after it ends,
+        // independent of whether any student has been granted exam access yet. A pending reappear keeps its
+        // exam listed regardless.
         const rows = await query(`
             SELECT e.id, e.name, e.exam_date, e.start_time, e.duration_minutes, e.started_at, e.registered_exam_id,
                    e.login_window_minutes, e.grace_period_minutes, e.submit_button_after_minutes, e.compensate_late_login,
@@ -120,9 +121,9 @@ router.get(
         const visibleRows = rows
             .filter((row) => {
                 if (row.has_reappear) return true;
-                const { start, examEnd } = getExamWindow(row);
-                const shownFrom = row.started_at && new Date(row.started_at) < start ? new Date(row.started_at) : start;
-                return now >= shownFrom && now <= new Date(examEnd.getTime() + visibleMs);
+                if (!row.started_at) return false;   // batch not started yet -> not in the candidates' list
+                const { examEnd } = getExamWindow(row);
+                return now >= new Date(row.started_at) && now <= new Date(examEnd.getTime() + visibleMs);
             });
         const oneBatchPerExam = new Map();
         for (const row of visibleRows) {

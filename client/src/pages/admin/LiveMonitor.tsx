@@ -241,24 +241,24 @@ export default function LiveMonitor() {
         )}
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
-        <Card><CardContent className="flex items-center gap-3 pt-2">
+      <div className="grid grid-cols-2 gap-2 sm:gap-4 sm:grid-cols-3 lg:grid-cols-5">
+        <Card><CardContent className="flex items-center gap-2 px-3 pt-2 sm:gap-3 sm:px-6">
           <div className="flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary"><Users className="size-5" /></div>
           <div><p className="text-xl font-semibold">{list.length}</p><p className="text-xs text-muted-foreground">Total Candidates</p></div>
         </CardContent></Card>
-        <Card><CardContent className="flex items-center gap-3 pt-2">
+        <Card><CardContent className="flex items-center gap-2 px-3 pt-2 sm:gap-3 sm:px-6">
           <div className="flex size-10 items-center justify-center rounded-lg bg-warning/15 text-warning-foreground"><PlayCircle className="size-5" /></div>
           <div><p className="text-xl font-semibold">{inProgress}</p><p className="text-xs text-muted-foreground">In Progress</p></div>
         </CardContent></Card>
-        <Card><CardContent className="flex items-center gap-3 pt-2">
+        <Card><CardContent className="flex items-center gap-2 px-3 pt-2 sm:gap-3 sm:px-6">
           <div className="flex size-10 items-center justify-center rounded-lg bg-destructive/10 text-destructive"><OctagonAlert className="size-5" /></div>
           <div><p className="text-xl font-semibold">{stopped}</p><p className="text-xs text-muted-foreground">Stopped (needs reappear)</p></div>
         </CardContent></Card>
-        <Card><CardContent className="flex items-center gap-3 pt-2">
+        <Card><CardContent className="flex items-center gap-2 px-3 pt-2 sm:gap-3 sm:px-6">
           <div className="flex size-10 items-center justify-center rounded-lg bg-success/10 text-success"><CheckCircle2 className="size-5" /></div>
           <div><p className="text-xl font-semibold">{submitted}</p><p className="text-xs text-muted-foreground">Submitted</p></div>
         </CardContent></Card>
-        <Card><CardContent className="flex items-center gap-3 pt-2">
+        <Card><CardContent className="flex items-center gap-2 px-3 pt-2 sm:gap-3 sm:px-6">
           <div className="flex size-10 items-center justify-center rounded-lg bg-destructive/10 text-destructive"><Flag className="size-5" /></div>
           <div><p className="text-xl font-semibold">{flagged}</p><p className="text-xs text-muted-foreground">Flagged (auto-submitted)</p></div>
         </CardContent></Card>
@@ -309,6 +309,7 @@ export default function LiveMonitor() {
                 <TableHead><SortButton label="Roll No" active={sortKey === "roll_number"} dir={sortDir} onClick={() => toggleSort("roll_number")} /></TableHead>
                 <TableHead>Name</TableHead>
                 <TableHead>Centre</TableHead>
+                <TableHead>Language</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead><SortButton label="Progress" active={sortKey === "progress"} dir={sortDir} onClick={() => toggleSort("progress")} /></TableHead>
                 <TableHead><SortButton label="Time Left" active={sortKey === "time_left"} dir={sortDir} onClick={() => toggleSort("time_left")} /></TableHead>
@@ -321,17 +322,18 @@ export default function LiveMonitor() {
             </TableHeader>
             <TableBody>
               {isLoading && (
-                <TableRow><TableCell colSpan={showIpColumn ? 11 : 10} className="text-center text-muted-foreground">Loading...</TableCell></TableRow>
+                <TableRow><TableCell colSpan={showIpColumn ? 12 : 11} className="text-center text-muted-foreground">Loading...</TableCell></TableRow>
               )}
               {!isLoading && list.length === 0 && (
-                <TableRow><TableCell colSpan={showIpColumn ? 11 : 10} className="text-center text-muted-foreground">No allowed candidates for this exam yet.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={showIpColumn ? 12 : 11} className="text-center text-muted-foreground">No allowed candidates for this exam yet.</TableCell></TableRow>
               )}
               {!isLoading && list.length > 0 && visible.length === 0 && (
-                <TableRow><TableCell colSpan={showIpColumn ? 11 : 10} className="text-center text-muted-foreground">No candidates match this search/filter.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={showIpColumn ? 12 : 11} className="text-center text-muted-foreground">No candidates match this search/filter.</TableCell></TableRow>
               )}
               {visible.map((c) => {
                 const status = statusOf(c, now)
-                const totalQuestions = data?.exam.questionCount ?? 0
+                // The candidate's OWN paper (one language), not every language's questions added together.
+                const totalQuestions = c.question_total ?? data?.exam.questionCount ?? 0
                 const remainingMs = c.ends_at ? new Date(c.ends_at).getTime() - now : null
                 return (
                   <TableRow key={c.id}>
@@ -341,6 +343,8 @@ export default function LiveMonitor() {
                       <Link to={`/admin/live-monitor/${c.id}`} className="cursor-default text-inherit no-underline hover:no-underline">{c.full_name}</Link>
                     </TableCell>
                     <TableCell>{c.centre_name || "—"}</TableCell>
+                    {/* Multiple Language exam: the language the candidate chose; otherwise the language the exam is in. */}
+                    <TableCell>{data?.exam.multiLanguage ? (c.attempt_language || "—") : ((data?.exam.examLanguages || []).join(" / ") || "—")}</TableCell>
                     <TableCell>
                       {status === "submitted" && <Badge variant="success">Submitted</Badge>}
                       {status === "in_progress" && <Badge variant="warning">In Progress</Badge>}

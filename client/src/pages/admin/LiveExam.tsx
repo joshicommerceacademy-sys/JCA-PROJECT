@@ -37,7 +37,9 @@ export default function LiveExam() {
           <div><p className="text-muted-foreground">Venue</p><p className="font-medium">{(monitor?.centres || []).map((c) => c.name).join(" / ") || "—"}</p></div>
           <div><p className="text-muted-foreground">First candidate started</p><p className="font-medium">{monitor?.exam.firstCandidateStartedAt ? formatDateTimeWithSeconds(monitor.exam.firstCandidateStartedAt) : "Not started yet"}</p></div>
           <div><p className="text-muted-foreground">Duration</p><p className="font-medium">{formatDurationMinutes(monitor?.exam.durationMinutes)}</p></div>
+          {/* One candidate's paper (a Multiple Language exam holds every language, but each candidate takes just one). */}
           <div><p className="text-muted-foreground">Total Questions</p><p className="font-medium">{monitor?.exam.questionCount}</p></div>
+          <div><p className="text-muted-foreground">{(monitor?.exam.examLanguages || []).length > 1 ? "Languages" : "Language"}</p><p className="font-medium">{(monitor?.exam.examLanguages || []).join(" / ") || "—"}</p></div>
           <div className="col-span-2 md:col-span-4"><p className="text-muted-foreground">Centres</p>
             {(monitor?.centres || []).length === 0 && <p className="font-medium">—</p>}
             {(monitor?.centres || []).map((c) => <p key={c.name} className="font-medium">{c.name} · {c.city || "—"} · {c.address || "—"} · Capacity {c.capacity}</p>)}
@@ -88,15 +90,15 @@ export default function LiveExam() {
             <div><p className="text-muted-foreground">Question bank pull started</p><p className="font-medium">{monitor.exam.questionsPullStartedAt ? formatDateTimeWithSeconds(monitor.exam.questionsPullStartedAt) : "—"}</p></div>
             <div><p className="text-muted-foreground">Question bank pull completed</p><p className="font-medium">{monitor.exam.questionsPullCompletedAt ? formatDateTimeWithSeconds(monitor.exam.questionsPullCompletedAt) : "—"}</p></div>
             <div><p className="text-muted-foreground">Time taken</p><p className="font-medium">{monitor.exam.questionsPullDurationMs != null ? formatDurationMsWithSeconds(monitor.exam.questionsPullDurationMs) : "—"}</p></div>
-            <div><p className="text-muted-foreground">Questions used</p><p className="text-lg font-semibold">{monitor.exam.questionsUsedTotal ?? monitor.exam.questionCount}</p></div>
+            <div><p className="text-muted-foreground">{monitor.exam.stoppedAt ? "Total questions used" : "Questions used so far"}</p><p className="text-lg font-semibold">{monitor.exam.questionsUsedTotal ?? 0}</p></div>
           </div>
           {(monitor.questionBanks || []).length > 0 && (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead><tr className="border-b text-left text-muted-foreground"><th className="p-2">Section</th><th className="p-2">Question bank</th><th className="p-2 text-right">Questions used</th></tr></thead>
+                <thead><tr className="border-b text-left text-muted-foreground"><th className="p-2">Section</th><th className="p-2">Question bank</th><th className="p-2">Language</th><th className="p-2 text-right">Questions used</th></tr></thead>
                 <tbody>
                   {(monitor.questionBanks || []).map((b, i) => (
-                    <tr key={i} className="border-b"><td className="p-2">{b.label}</td><td className="p-2">{b.bank_name}</td><td className="p-2 text-right font-mono">{b.used}</td></tr>
+                    <tr key={i} className="border-b"><td className="p-2">{b.label}</td><td className="p-2">{b.bank_name}</td><td className="p-2">{b.language || "—"}</td><td className="p-2 text-right font-mono">{b.given ?? b.used}</td></tr>
                   ))}
                 </tbody>
               </table>

@@ -1,4 +1,9 @@
 const fs = require("fs");
+
+// Centre Information (heading, name and address) is drawn at 150% of the normal size.
+const CENTRE_INFO_SCALE = 1.5;
+// Fixed size (not tied to the instructions): the name and address stay 13.5 pt however much the other text shrinks to fit.
+const CENTRE_TEXT_SIZE = 9 * CENTRE_INFO_SCALE;
 const path = require("path");
 const PDFDocument = require("pdfkit");
 const QRCode = require("qrcode");
@@ -149,7 +154,7 @@ async function buildHallTicketPdf(ticket) {
         }
 
         const sigBoxX = photoBoxX;
-        const sigBoxY = photoBoxY + photoSize + 12;
+        const sigBoxY = photoBoxY + photoSize + 8;
         const sigWidth = photoSize;
         const sigHeight = 55;
         const signaturePath = signatureBuffer;
@@ -161,7 +166,7 @@ async function buildHallTicketPdf(ticket) {
 
         const qrSize = 90;
         const qrX = photoBoxX + (photoSize - qrSize) / 2;
-        const qrY = sigBoxY + sigHeight + 14;
+        const qrY = sigBoxY + sigHeight + 8;
         doc.image(qrImage, qrX, qrY, { width: qrSize, height: qrSize });
         doc.fontSize(8).fillColor("#999999").text("Scan for check-in", qrX - 15, qrY + qrSize + 4, {
             width: qrSize + 30,
@@ -170,36 +175,40 @@ async function buildHallTicketPdf(ticket) {
         doc.fillColor("#000000");
 
         // Never start the lower part beside the photo / signature / QR column.
-        y = Math.max(y + 10, qrY + qrSize + 26);
+        y = Math.max(y + 10, qrY + qrSize + 16);
 
         const textW = doc.page.width - 140;
         const loginLink = studentLoginLink(ticket.exam_id);
         const instructionLines = TICKET_INSTRUCTIONS.map((t) => `•  ${t}`);
         const stepLines = loginSteps(loginLink).map((t, i) => `${i + 1}.  ${t}`);
         const signatureLineY = doc.page.height - 130;
-        // Each heading block costs: gap 10 + rule + gap 14 + heading 13 + gap 18 (about 56).
-        // Three heading blocks now: Centre Information, Instructions, How to Login.
-        const headingsCost = 3 * 56;
         const centreName = ticket.centre_name || "—";
         const centreAddress = ticket.centre_city ? `${ticket.centre_city}, ${ticket.centre_address || ""}`.replace(/,\s*$/, "") : (ticket.centre_address || "—");
-        // Pick the largest body text size (9 down to 7) whose centre info + instructions + login steps still fit above the signature lines.
+        // The Centre Information block is fixed (large). The instructions and login steps take the largest text size
+        // (9 pt down to 6.5 pt) for which everything - measured exactly as it is drawn below - still fits above the
+        // signature lines.
+        doc.fontSize(CENTRE_TEXT_SIZE).font("Helvetica-Bold");
+        const centreNameH = doc.heightOfString(centreName, { width: textW });
+        doc.font("Helvetica");
+        const centreHeight = 14 + (11 * CENTRE_INFO_SCALE + 6) + centreNameH + 2 + doc.heightOfString(centreAddress, { width: textW }) + 10;
+        const heightAt = (size) => {
+            doc.fontSize(size).font("Helvetica");
+            const sum = (lines) => lines.reduce((t, line) => t + doc.heightOfString(line, { width: textW }) + 3, 0);
+            return centreHeight + (14 + 18 + sum(instructionLines)) + 10 + (14 + 18 + sum(stepLines));
+        };
         let bodySize = 9;
-        for (; bodySize > 7; bodySize -= 0.5) {
-            doc.fontSize(bodySize).font("Helvetica");
-            const centreBody = doc.heightOfString(centreName, { width: textW }) + 2 + doc.heightOfString(centreAddress, { width: textW }) + 10;
-            const body = [...instructionLines, ...stepLines].reduce((sum, line) => sum + doc.heightOfString(line, { width: textW }) + 3, 0);
-            if (y + headingsCost + centreBody + body <= signatureLineY - 14) break;
-        }
+        while (bodySize > 6.5 && y + heightAt(bodySize) > signatureLineY - 8) bodySize -= 0.5;
 
         // Centre Information: its own block, right above Instructions - centre name, then the
         // address on the line below it.
         doc.moveTo(60, y).lineTo(doc.page.width - 60, y).stroke("#cccccc");
         y += 14;
-        doc.fontSize(11).font("Helvetica-Bold").fillColor("#000000").text("Centre Information", labelX, y);
-        y += 16;
-        doc.fontSize(bodySize).font("Helvetica-Bold").text(centreName, labelX, y, { width: textW });
+        doc.fontSize(11 * CENTRE_INFO_SCALE).font("Helvetica-Bold").fillColor("#000000").text("Centre Information", labelX, y);
+        y += 11 * CENTRE_INFO_SCALE + 6;
+        // The centre name and address are printed 50% larger than the instructions so the candidate can read where to go.
+        doc.fontSize(CENTRE_TEXT_SIZE).font("Helvetica-Bold").text(centreName, labelX, y, { width: textW });
         y += doc.heightOfString(centreName, { width: textW }) + 2;
-        doc.fontSize(bodySize).font("Helvetica").fillColor("#333333").text(centreAddress, labelX, y, { width: textW });
+        doc.fontSize(CENTRE_TEXT_SIZE).font("Helvetica").fillColor("#333333").text(centreAddress, labelX, y, { width: textW });
         y += doc.heightOfString(centreAddress, { width: textW }) + 10;
         doc.fillColor("#000000");
 

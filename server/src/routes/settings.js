@@ -111,7 +111,7 @@ router.get(
         if (!exam) throw new ApiError(404, "Exam not found.");
         const candidates = await query(
             `SELECT st.id, st.roll_number, st.full_name, st.last_ip, st.last_ip_at, st.pending_command,
-                    ea.status AS attempt_status, ea.last_seen_at
+                    ea.status AS attempt_status, ea.last_seen_at, ea.device_info, ea.local_ip
              FROM students st
              JOIN exams e ON e.id = st.exam_id
              LEFT JOIN exam_attempts ea ON ea.student_id = st.id AND ea.exam_id = st.exam_id
@@ -131,6 +131,8 @@ router.post(
     asyncHandler(async (req, res) => {
         const [student] = await query("SELECT id, exam_id, full_name, last_ip FROM students WHERE id = $1", [req.params.studentId]);
         if (!student) throw new ApiError(404, "Candidate not found.");
+        const [dev] = await query("SELECT local_ip FROM exam_attempts WHERE student_id = $1 AND exam_id = $2", [student.id, student.exam_id]);
+        student.last_ip = (dev && dev.local_ip) || student.last_ip;
         if (!student.last_ip) throw new ApiError(400, "No device address has been captured for this candidate yet.");
         if (student.exam_id) {
             const [attempt] = await query("SELECT status, force_stopped_at FROM exam_attempts WHERE student_id = $1 AND exam_id = $2", [student.id, student.exam_id]);

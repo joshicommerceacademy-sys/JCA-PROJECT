@@ -2,7 +2,7 @@ import * as React from "react"
 import { useLocation } from "react-router-dom"
 import { RefreshCw } from "lucide-react"
 import { formatClockDate, formatClockTime, useNow } from "@/components/common/LiveClock"
-import { getLocalIp } from "@/lib/deviceInfo"
+import { getDeviceIp } from "@/lib/deviceInfo"
 
 // The version this browser is running (set from client/package.json at build time).
 const CURRENT_VERSION = __APP_VERSION__
@@ -71,7 +71,7 @@ export function AppVersion() {
   React.useEffect(() => {
     if (!onExamPages) return
     let stopped = false
-    getLocalIp().then((ip) => { if (!stopped) setDeviceIp(ip) })
+    getDeviceIp().then((ip) => { if (!stopped) setDeviceIp(ip) })
     return () => { stopped = true }
   }, [onExamPages])
   const deviceInfo = onExamPages
@@ -95,7 +95,7 @@ export function AppVersion() {
       )}
       {deviceInfo && (
         <div
-          className="pointer-events-none fixed left-2 z-[70] max-w-[60vw] select-none truncate rounded-md border bg-background/90 px-2 py-0.5 text-[11px] font-medium text-foreground/70 shadow-sm backdrop-blur"
+          className="pointer-events-none fixed left-2 z-[70] hidden max-w-[60vw] select-none truncate sm:block [@media(max-height:500px)]:!hidden rounded-md border bg-background/90 px-2 py-0.5 text-[11px] font-medium text-foreground/70 shadow-sm backdrop-blur"
           style={{ bottom: "max(0.25rem, env(safe-area-inset-bottom))" }}
           aria-label="Device info"
         >
@@ -103,7 +103,7 @@ export function AppVersion() {
         </div>
       )}
       <div
-        className="pointer-events-none fixed right-2 z-[70] max-w-[96vw] select-none truncate rounded-md border bg-background/90 px-2 py-0.5 text-[11px] font-medium text-foreground/70 shadow-sm backdrop-blur"
+        className="pointer-events-none fixed right-2 z-[70] max-w-[96vw] select-none truncate rounded-md border bg-background/70 px-2 py-0.5 text-[10px] sm:bg-background/90 sm:text-[11px] [@media(max-height:500px)]:hidden font-medium text-foreground/70 shadow-sm backdrop-blur"
         style={{ bottom: "max(0.25rem, env(safe-area-inset-bottom))" }}
         aria-label="Version"
       >

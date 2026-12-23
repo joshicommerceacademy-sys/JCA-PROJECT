@@ -1,10 +1,10 @@
 import * as React from "react"
 import { useNavigate, useSearchParams } from "react-router-dom"
 import { useQuery } from "@tanstack/react-query"
-import { RefreshCw, CheckCircle2 } from "lucide-react"
+import { RefreshCw } from "lucide-react"
 import { studentApi } from "@/api/studentApi"
 import { SelectionBanner, saveSelection, readSelection } from "@/components/student/SelectionBanner"
-import { buildInstructions } from "@/lib/instructions"
+import { InstructionsPanel } from "@/components/student/InstructionsPanel"
 import { getLoginSessionId } from "@/lib/loginSession"
 import { getErrorMessage } from "@/api/client"
 import axios from "axios"
@@ -210,18 +210,14 @@ export default function StudentLoginRoll() {
 
               {showInstructions && (
                 <div className="flex flex-col gap-4 rounded-lg border p-4">
-                  <h3 className="text-sm font-semibold">Instructions</h3>
-                  <ul className="flex flex-col gap-2">
-                    {buildInstructions({
+                  <InstructionsPanel
+                    options={{
                       durationMinutes: examInfo?.durationMinutes ?? 0,
                       submitButtonAfterMinutes: examInfo?.submitButtonAfterMinutes ?? 0,
                       compensateLateLogin: examInfo?.compensateLateLogin ?? true,
-                    }).map((t, i) => (
-                      <li key={i} className="flex gap-2 text-sm text-muted-foreground">
-                        <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />{t}
-                      </li>
-                    ))}
-                  </ul>
+                    }}
+                    title={<h3 className="text-sm font-semibold">Instructions</h3>}
+                  />
                   <div className="flex items-start gap-2 rounded-lg border p-3">
                     <Checkbox id="agreed" className="mt-0.5" checked={agreed} onCheckedChange={(c) => setAgreed(!!c)} />
                     <Label htmlFor="agreed" className="font-normal">I have read all the instructions</Label>

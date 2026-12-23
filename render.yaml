@@ -17,6 +17,8 @@ services:
         sync: false
       - key: JWT_SECRET
         sync: false
+      - key: DEVICE_AGENT_KEY   # optional: secret shared with the Device Agent (full device restart), see device-agent/README.md
+        sync: false
       - key: CLIENT_ORIGIN
         sync: false
       - key: PUBLIC_APP_URL

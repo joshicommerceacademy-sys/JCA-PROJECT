@@ -8,7 +8,7 @@ const { shuffle } = require("../utils/shuffle");
 const { buildSubjectBreakdown } = require("../utils/subjectBreakdown");
 const { mergeAnswers } = require("../utils/attemptSync");
 const { captureIp } = require("../utils/clientIp");
-const { getSeatIndex, blockForSeat } = require("../utils/attemptQuestions");
+const { getSeatIndex, pickDisjointSet, orderWithDistinctFirst } = require("../utils/attemptQuestions");
 const { logAnswers } = require("../utils/answerLog");
 const { logExamEvent } = require("../utils/eventLog");
 const { notify } = require("../utils/notify");
@@ -49,12 +49,16 @@ function withVisibility(row, exam) {
 }
 
 // This candidate's personal question set and order.
-//  - Normal sections: the exam's frozen questions, shuffled within the section.
-//  - A random-drawn section whose bank holds more questions than the exam asks, on an exam with seat
-//    numbers: the candidate gets the block of the bank that belongs to their seat (bank of 200, exam of
-//    50: first seat -> questions 1-50, next seat -> 51-100, ...), shuffled within the block.
-// Section boundaries never move, only the order within each subject does.
-async function buildQuestionOrder(exam, student, language) {
+//  - Normal sections (the exam asks the whole bank, or the admin chose the questions): the same questions for everyone,
+//    but each candidate starts with a DIFFERENT first question and gets the rest in a different shuffled order.
+//  - A random-drawn section whose bank holds more questions than the exam asks ("Asked" in the question bank pull):
+//    every candidate gets their OWN set of questions scattered over the whole bank (not a consecutive stretch) and no
+//    question of one candidate is given to another candidate. Bank of 500, exam asks 100, 5 candidates: five different
+//    sets of 100, nothing in common. The 6th candidate starts a new round with a fresh shuffle of the bank.
+//    Each candidate's set is then put in a random order, with a different first question.
+// The candidate's number is the seat when the exam uses seat numbers, otherwise the order in which the candidates
+// (of the same language) started the exam. Section boundaries never move, only the questions within each subject.
+async function buildQuestionOrder(exam, student, language, attemptId) {
     let sectionRows = await query(
         "SELECT id, bank_id, question_count, manual_pick, language FROM exam_sections WHERE exam_id = $1 ORDER BY ordinal",
         [exam.id]
@@ -65,23 +69,32 @@ async function buildQuestionOrder(exam, student, language) {
     }
     const order = [];
     if (sectionRows.length) {
-        const seatIndex = exam.seat_number_required ? await getSeatIndex(student, exam.id) : null;
+        let index = exam.seat_number_required ? await getSeatIndex(student, exam.id) : null;
+        if (index === null) {
+            // Place in the order in which this exam was started (candidates of the same language share one bank).
+            const [arrival] = await query(
+                "SELECT COUNT(*)::int AS n FROM exam_attempts WHERE exam_id = $1 AND id < $2 AND language IS NOT DISTINCT FROM $3",
+                [exam.id, attemptId || 0, exam.multi_language_enabled ? (language || null) : null]
+            );
+            index = arrival ? arrival.n : 0;
+        }
         for (const section of sectionRows) {
             const qs = await query(
                 "SELECT question_id FROM exam_questions WHERE section_id = $1 ORDER BY ordinal",
                 [section.id]
             );
             let ids = qs.map((q) => q.question_id);
-            if (seatIndex !== null && !section.manual_pick && section.question_count > 0) {
+            const seedText = `exam${exam.id}:section${section.id}`;
+            if (!section.manual_pick && section.question_count > 0) {
                 const pool = await query(
                     "SELECT id FROM questions WHERE bank_id = $1 AND status = 'published' ORDER BY id",
                     [section.bank_id]
                 );
                 if (pool.length > section.question_count) {
-                    ids = blockForSeat(pool.map((q) => q.id), section.question_count, seatIndex);
+                    ids = pickDisjointSet(pool.map((q) => q.id), section.question_count, index, seedText);
                 }
             }
-            order.push(...shuffle(ids));
+            order.push(...orderWithDistinctFirst(ids, index, seedText, shuffle));
         }
     } else {
         // Legacy exam scheduled before subject sections existed.
@@ -184,7 +197,7 @@ router.get(
         // has a live attempt with its own deadline — the instructions page must show *that*
         // remaining time, not the exam's nominal duration, or it reads as if the timer reset.
         const [attempt] = await query(
-            "SELECT ends_at, language, (SELECT COUNT(*) FROM exam_attempt_answers a WHERE a.attempt_id = exam_attempts.id) AS answered_count FROM exam_attempts WHERE student_id = $1 AND exam_id = $2 AND status = 'in_progress'",
+            "SELECT ends_at, language, array_length(question_order, 1) AS paper_size, (SELECT COUNT(*) FROM exam_attempt_answers a WHERE a.attempt_id = exam_attempts.id) AS answered_count FROM exam_attempts WHERE student_id = $1 AND exam_id = $2 AND status = 'in_progress'",
             [student.id, exam.id]
         );
         const resuming = !!attempt;
@@ -205,7 +218,9 @@ router.get(
         // Multiple Language applies only when the admin enabled it for this exam (Schedule Exam / Edit Exam).
         const isMultiLanguage = !!exam.multi_language_enabled;
         const requestedLanguage = typeof req.query.language === "string" ? req.query.language : null;
-        const languageFilter = isMultiLanguage && requestedLanguage ? requestedLanguage : null;
+        // A candidate who already has an attempt (resuming after a Reappear, or re-opening this page) keeps the language they
+        // chose the first time, so the page shows the same paper as before and never every language's subjects.
+        const languageFilter = isMultiLanguage ? (attempt?.language || requestedLanguage || null) : null;
         const sectionRows = await query(
             `SELECT subject_label, question_count FROM exam_sections
              WHERE exam_id = $1 AND ($2::text IS NULL OR language = $2) ORDER BY ordinal`,
@@ -233,12 +248,17 @@ router.get(
                     compensateLateLogin: exam.compensate_late_login !== false,
                 },
                 sections: sectionRows.map((s) => ({ label: s.subject_label, questionCount: s.question_count })),
-                totalQuestions: languageFilter
-                    ? sectionRows.reduce((n, s) => n + Number(s.question_count), 0)
-                    : Number(totalQuestions),
+                totalQuestions: resuming && attempt.paper_size
+                    ? Number(attempt.paper_size)                     // the candidate's own paper, exactly
+                    : languageFilter
+                        ? sectionRows.reduce((n, s) => n + Number(s.question_count), 0)
+                        : Number(totalQuestions),
                 multiLanguageEnabled: isMultiLanguage,
                 languages,
-                language: resuming ? attempt.language || null : languageFilter,
+                language: languageFilter,
+                // What the Start Exam page shows as "Language": the chosen one, or - when the exam has no language choice - the
+                // language the exam is written in.
+                languageLabel: isMultiLanguage ? languageFilter : (languages.join(" / ") || null),
                 resuming,
                 remainingMinutes,
                 remainingSeconds,
@@ -319,7 +339,7 @@ router.post(
         }
 
         if (!attempt.question_order) {
-            const order = await buildQuestionOrder(exam, student, attempt.language || language);
+            const order = await buildQuestionOrder(exam, student, attempt.language || language, attempt.id);
             await query("UPDATE exam_attempts SET question_order = $1 WHERE id = $2", [order, attempt.id]);
             attempt.question_order = order;
         }
@@ -474,7 +494,12 @@ router.get(
             [req.student.id, req.query.active === "1", req.query.clicked === "1"]
         );
         const [row] = await query("SELECT pending_command, exam_id FROM students WHERE id = $1", [req.student.id]);
-        res.json({ status: "success", data: { command: row?.pending_command || null, examId: row?.exam_id || null } });
+        // A full device restart (the whole computer, not just the page) is done by the small Device Agent installed on
+        // the exam computers. It only obeys requests carrying the shared key, which is handed out here, and only while a
+        // restart command is waiting for this very device.
+        const command = row?.pending_command || null;
+        const agentKey = command === "device_restart" ? (process.env.DEVICE_AGENT_KEY || null) : null;
+        res.json({ status: "success", data: { command, examId: row?.exam_id || null, agentKey } });
     })
 );
 

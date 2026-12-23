@@ -305,7 +305,7 @@ export const adminApi = {
     devices: (examId: number) =>
       unwrap<{
         examName: string
-        candidates: { id: number; roll_number: string; full_name: string; last_ip: string | null; last_ip_at: string | null; pending_command: string | null; attempt_status: string | null; last_seen_at: string | null }[]
+        candidates: { id: number; roll_number: string; full_name: string; last_ip: string | null; last_ip_at: string | null; pending_command: string | null; attempt_status: string | null; last_seen_at: string | null; device_info: string | null; local_ip: string | null }[]
       }>(api.get("/admin/settings/devices", { params: { examId } })),
     restartDevice: (studentId: number) => api.post(`/admin/settings/devices/${studentId}/restart`),
     changePassword: (body: { currentPassword: string; newPassword: string; confirmNewPassword: string }) =>

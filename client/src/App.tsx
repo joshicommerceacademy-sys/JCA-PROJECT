@@ -2,7 +2,7 @@ import RegisteredExamDetail from "@/pages/admin/RegisteredExamDetail"
 import ExamDetail from "@/pages/admin/ExamDetail"
 import * as React from "react"
 import { Routes, Route, Navigate } from "react-router-dom"
-import { deliverPendingSubmit } from "@/lib/pendingSubmit"
+import { deliverPendingSubmit, deliverLocalAnswers } from "@/lib/pendingSubmit"
 import { checkDeviceCommand } from "@/lib/deviceCommands"
 import Home from "@/pages/Home"
 import StudentLogin from "@/pages/student/StudentLogin"
@@ -62,7 +62,7 @@ function App() {
   // A finished exam that could not be sent (no internet) is retried in the background on every
   // page of the app, so the result still reaches the admin once the computer is online again.
   React.useEffect(() => {
-    const run = () => { deliverPendingSubmit() }
+    const run = () => { deliverPendingSubmit(); deliverLocalAnswers() }
     run()
     const id = setInterval(run, 10000)
     window.addEventListener("online", run)

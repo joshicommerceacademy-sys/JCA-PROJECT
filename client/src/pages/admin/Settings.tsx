@@ -16,10 +16,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 
 // Settings > Device Restart. Exam names first; opening one lists only that exam's candidates with the
-// IP address captured from their device. Restart Device is enabled only once an address was captured.
+// device (Laptop / Mobile) and its IP address: the device's own LAN address when the page / Device Agent could read it,
+// otherwise the address the server sees (network IP). Restart Device is enabled once an address is known.
+const hasAgent = (c: { device_info: string | null }) => !!c.device_info && c.device_info.includes("Device Agent")
+
 function DeviceRestart() {
   const [exam, setExam] = React.useState<{ id: number; name: string } | null>(null)
-  const [target, setTarget] = React.useState<{ id: number; full_name: string; roll_number: string; last_ip: string | null } | null>(null)
+  const [target, setTarget] = React.useState<{ id: number; full_name: string; roll_number: string; last_ip: string | null; local_ip: string | null; device_info: string | null } | null>(null)
   const queryClient = useQueryClient()
   const { data: exams } = useQuery({ queryKey: ["device-exams"], queryFn: () => adminApi.settings.deviceExams() })
   const { data: devices, isLoading } = useQuery({
@@ -67,22 +70,38 @@ function DeviceRestart() {
                   <TableRow>
                     <TableHead>Candidate Name</TableHead>
                     <TableHead>Roll No</TableHead>
+                    <TableHead>Device</TableHead>
                     <TableHead>IP Address</TableHead>
                     <TableHead className="text-right">Restart Device</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {isLoading && <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">Loading...</TableCell></TableRow>}
-                  {!isLoading && (devices?.candidates || []).length === 0 && <TableRow><TableCell colSpan={4} className="text-center text-muted-foreground">No candidates for this exam.</TableCell></TableRow>}
+                  {isLoading && <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground">Loading...</TableCell></TableRow>}
+                  {!isLoading && (devices?.candidates || []).length === 0 && <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground">No candidates for this exam.</TableCell></TableRow>}
                   {(devices?.candidates || []).map((c) => (
                     <TableRow key={c.id}>
                       <TableCell className="font-medium">{c.full_name}</TableCell>
                       <TableCell className="font-mono">{c.roll_number}</TableCell>
-                      <TableCell className="font-mono text-sm">{c.last_ip || <span className="text-muted-foreground">Not captured</span>}</TableCell>
+                      <TableCell className="text-sm">
+                        {c.device_info ? (
+                          <div className="flex flex-col gap-1">
+                            <span>{c.device_info.split(" · ").slice(0, 2).join(" · ")}</span>
+                            {hasAgent(c) ? <Badge variant="success" className="w-fit">Full restart</Badge> : <Badge variant="outline" className="w-fit">Page restart only</Badge>}
+                          </div>
+                        ) : <span className="text-muted-foreground">Not captured</span>}
+                      </TableCell>
+                      <TableCell className="font-mono text-sm">
+                        {c.local_ip || c.last_ip ? (
+                          <div className="flex flex-col">
+                            <span>{c.local_ip || c.last_ip}</span>
+                            <span className="font-sans text-xs text-muted-foreground">{c.local_ip ? "Device (LAN) IP" : "Network IP"}</span>
+                          </div>
+                        ) : <span className="font-sans text-muted-foreground">Not captured</span>}
+                      </TableCell>
                       <TableCell className="text-right">
                         {c.pending_command === "device_restart"
                           ? <Badge variant="warning">Restart sent</Badge>
-                          : <Button size="sm" variant="outline" disabled={!c.last_ip} onClick={() => setTarget(c)}><RotateCw className="size-3.5" /> Restart Device</Button>}
+                          : <Button size="sm" variant="outline" disabled={!c.local_ip && !c.last_ip} onClick={() => setTarget(c)}><RotateCw className="size-3.5" /> Restart Device</Button>}
                       </TableCell>
                     </TableRow>
                   ))}
@@ -98,8 +117,11 @@ function DeviceRestart() {
           <DialogHeader>
             <DialogTitle>Restart device of {target?.full_name}?</DialogTitle>
             <DialogDescription>
-              {target?.roll_number} · {target?.last_ip}. The page on that device (mobile or computer) restarts and the exam data stored on it is deleted.
-              A running exam is stopped (clock paused); grant Reappear from the Reappear page when the candidate may continue.
+              {target?.roll_number} · {target?.local_ip || target?.last_ip}. The exam data stored on that device is deleted.
+              {target && hasAgent(target)
+                ? " This computer has the Device Agent, so the whole computer restarts."
+                : " Without the Device Agent only the exam page restarts (a website cannot restart a phone or a computer by itself - see device-agent/README.md)."}
+              {" "}A running exam is stopped (clock paused); grant Reappear from the Reappear page when the candidate may continue.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

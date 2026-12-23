@@ -1,0 +1,5 @@
+{
+  "key": "PUT-THE-SAME-SECRET-AS-DEVICE_AGENT_KEY-ON-THE-SERVER",
+  "allowedOrigins": ["https://YOUR-EXAM-SITE.onrender.com"],
+  "port": 17871
+}

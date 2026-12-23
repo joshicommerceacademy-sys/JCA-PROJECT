@@ -18,6 +18,8 @@ export interface StudentInstructions {
   multiLanguageEnabled?: boolean
   languages?: string[]
   language?: string | null
+  // Shown as "Language" on the Start Exam page: the chosen language, or the language the exam is written in
+  languageLabel?: string | null
 }
 
 export interface AttemptQuestion {
@@ -119,15 +121,15 @@ export const studentApi = {
   startAttempt: (language?: string | null) =>
     unwrap<AttemptStart>(api.post("/student/attempt/start", language ? { language } : {})),
   saveAnswer: (questionId: number, selectedOption: string) =>
-    api.put("/student/attempt/answer", { questionId, selectedOption }),
+    api.put("/student/attempt/answer", { questionId, selectedOption }, { timeout: 15000 }),
   // "Clear Response": removes the saved answer of one question.
-  clearAnswer: (questionId: number) => api.delete(`/student/attempt/answer/${questionId}`),
+  clearAnswer: (questionId: number) => api.delete(`/student/attempt/answer/${questionId}`, { timeout: 15000 }),
   // Pushes answers that were recorded while the connection was down.
   // A null value clears that question's answer (Clear Response).
-  syncAnswers: (answers: Record<number, string | null>) => api.put("/student/attempt/answers", { answers }),
+  syncAnswers: (answers: Record<number, string | null>) => api.put("/student/attempt/answers", { answers }, { timeout: 20000 }),
   // Every answer held on the device goes in with the submit, so nothing recorded offline is lost.
   submitAttempt: (reason: string, answers?: Record<number, string | null>, questionNumber?: number) =>
-    unwrap<AttemptResult>(api.post("/student/attempt/submit", { reason, answers, questionNumber })),
+    unwrap<AttemptResult>(api.post("/student/attempt/submit", { reason, answers, questionNumber }, { timeout: 20000 })),
   // Selecting + submitting a roll number claims it; throws a 409 (ROLL_ALREADY_SELECTED) if taken.
   claimRoll: (examId: string, rollNumber: string, sessionId: string) =>
     unwrap<{ rollNumber: string; claimedAt: string }>(api.post("/student/login/claim", { examId, rollNumber, sessionId })),

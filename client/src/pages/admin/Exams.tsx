@@ -6,7 +6,7 @@ import { Link, useNavigate } from "react-router-dom"
 import { ArrowLeft, Plus, Trash2, CalendarClock, Download, PlayCircle, Copy, Pencil, Library, ScrollText } from "lucide-react"
 import { adminApi } from "@/api/adminApi"
 import { getErrorMessage } from "@/api/client"
-import { formatDate, formatDateTime, formatDateTimeWithSeconds, formatDurationMinutes, formatDurationMsWithSeconds } from "@/lib/formatDate"
+import { formatDate, formatDateTime, formatDurationMinutes } from "@/lib/formatDate"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -700,37 +700,33 @@ export default function Exams({ view = "schedule" }: { view?: "registered" | "sc
         <DialogContent className="sm:max-w-xl">
           <DialogHeader><DialogTitle>Question Bank — {bankExam?.name}</DialogTitle></DialogHeader>
           <form className="grid grid-cols-1 gap-4 sm:grid-cols-2" onSubmit={(e) => { e.preventDefault(); bankMutation.mutate() }}>
-            <SectionsEditor key={`${bankExam?.id}-${bankExam?.multi_language_enabled ? 1 : 0}`} sections={bankSections} setSections={setBankSections} banks={banks} multiLanguage={!!bankExam?.multi_language_enabled} />
-            {(bankMutation.isPending || pullDone) && pull && pull.sections.length > 0 && (() => {
-              const done = pull.sections.filter((x) => x.status === "done").length
-              const percent = Math.round((done / pull.sections.length) * 100)
+            {/* While the questions are being pulled only the processing panel is shown; the editor stays mounted (hidden) so nothing is lost if the pull fails. */}
+            <div className={bankMutation.isPending || pullDone ? "hidden" : "contents"}>
+              <SectionsEditor key={`${bankExam?.id}-${bankExam?.multi_language_enabled ? 1 : 0}`} sections={bankSections} setSections={setBankSections} banks={banks} multiLanguage={!!bankExam?.multi_language_enabled} />
+            </div>
+            {(bankMutation.isPending || pullDone) && (() => {
+              const rows = pull?.sections ?? []
+              const total = rows.reduce((sum, x) => sum + (x.status === "done" ? Number(x.pulled) || 0 : 0), 0)
               return (
-                <div className="sm:col-span-2 rounded-lg border p-3 text-sm">
-                  <div className="mb-2 flex items-center justify-between font-semibold">
-                    <span>Question bank pull</span>
-                    <span>{percent}%</span>
-                  </div>
-                  <div className="mb-3 h-2 w-full overflow-hidden rounded bg-muted">
-                    <div className="h-2 rounded bg-success transition-all" style={{ width: `${percent}%` }} />
-                  </div>
-                  <ul className="flex flex-col gap-1.5">
-                    {pull.sections.map((x) => {
+                <div className="rounded-lg border p-4 text-sm sm:col-span-2">
+                  <ul className="flex flex-col gap-2">
+                    {rows.map((x) => {
                       const bank = banks?.find((b) => b.id === x.bankId)
                       return (
-                        <li key={x.ordinal} className="flex items-center justify-between gap-2">
-                          <span>{x.ordinal}. {bank?.name || `Bank ${x.bankId}`}{bankExam?.multi_language_enabled && bank?.language ? ` (${bank.language})` : ""}</span>
-                          {x.status === "running" && <span className="font-medium text-success">Running</span>}
-                          {x.status === "pending" && <span className="text-muted-foreground">Pending</span>}
-                          {x.status === "done" && <span className="font-medium">Done · {x.pulled} questions</span>}
+                        <li key={x.ordinal} className="flex items-center justify-between gap-3">
+                          <span className="font-medium">{bank?.subject || bank?.name || `Subject ${x.ordinal}`}{bankExam?.multi_language_enabled && bank?.language ? ` (${bank.language})` : ""}</span>
+                          {x.status === "done"
+                            ? <span>{x.pulled} questions</span>
+                            : <span className="text-muted-foreground">Processing...</span>}
                         </li>
                       )
                     })}
+                    {rows.length === 0 && <li className="text-muted-foreground">Processing...</li>}
                   </ul>
-                  {pull.state === "done" && (
-                    <div className="mt-3 border-t pt-2">
-                      <p><span className="text-muted-foreground">Start:</span> {pull.startedAt ? formatDateTimeWithSeconds(pull.startedAt) : "—"}</p>
-                      <p><span className="text-muted-foreground">End:</span> {pull.completedAt ? formatDateTimeWithSeconds(pull.completedAt) : "—"}</p>
-                      <p><span className="text-muted-foreground">Time taken:</span> {pull.durationMs != null ? formatDurationMsWithSeconds(pull.durationMs) : "—"}</p>
+                  {pullDone && (
+                    <div className="mt-3 flex items-center justify-between border-t pt-3 font-semibold">
+                      <span>Total questions added</span>
+                      <span>{total}</span>
                     </div>
                   )}
                 </div>

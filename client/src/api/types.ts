@@ -374,6 +374,9 @@ export interface MonitorCandidate {
   paused_seconds?: number | null
   interruption_count?: number | null
   attempt_last_seen_at?: string | null
+  // The candidate's own paper: the language they chose and how many questions THEY have
+  attempt_language?: string | null
+  question_total?: number | null
 }
 
 export interface MonitorData {
@@ -383,7 +386,11 @@ export interface MonitorData {
     examDate: string
     startTime: string
     durationMinutes: number
+    // Questions ONE candidate gets (a Multiple Language exam: the size of one language's paper, not all languages added up)
     questionCount: number
+    questionCountByLanguage?: { language: string; count: number }[]
+    multiLanguage?: boolean
+    examLanguages?: string[]
     status: string
     startedAt?: string | null
     stoppedAt?: string | null
@@ -399,7 +406,7 @@ export interface MonitorData {
     resultsPullDurationMs?: number
     inProgressCount?: number
   }
-  questionBanks?: { label: string; bank_name: string; used: number }[]
+  questionBanks?: { label: string; bank_name: string; used: number; given?: number; language?: string }[]
   candidates: MonitorCandidate[]
   centres?: { name: string; code: string; city: string | null; address: string | null; capacity: number }[]
 }

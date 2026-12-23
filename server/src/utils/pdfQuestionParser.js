@@ -552,4 +552,4 @@ async function parsePdfQuestions(buffer) {
     return { questions, warnings, pageCount, stats: { total: questions.length, ready, needAttention: questions.length - ready } };
 }
 
-module.exports = { parsePdfQuestions, parseQuestions };
+module.exports = { parsePdfQuestions, parseQuestions, expandInlineTable };

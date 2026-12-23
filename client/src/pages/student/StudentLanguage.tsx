@@ -1,10 +1,9 @@
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
-import { Languages } from "lucide-react"
 import { studentApi } from "@/api/studentApi"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -30,7 +29,7 @@ export default function StudentLanguage() {
     }
   }, [data, navigate])
 
-  function next() {
+  function next() {   // Submit: the chosen language is saved and the candidate moves on to the exam-start page
     if (!picked) return
     setChosenLanguage(picked)
     navigate("/student/exam-summary", { state: { passwordVerified: true, language: picked } })
@@ -53,16 +52,11 @@ export default function StudentLanguage() {
             <p className="text-xs text-muted-foreground">Roll Number</p>
             <p className="font-mono text-lg font-semibold">{data.student.rollNumber}</p>
           </div>
-          <CardTitle className="flex items-center gap-2 text-xl">
-            <Languages className="size-5" /> Choose your exam language
-          </CardTitle>
-          <CardDescription>
-            Select the language in which you want to attempt {data.exam.name}. Your paper will be shown in this language only.
-          </CardDescription>
+          <CardTitle className="text-xl">Choose your exam language</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
-            <Label>Select Language</Label>
+            <Label>Select your language</Label>
             {/* Click the arrow: the available languages are listed one below the other */}
             <Select value={picked ?? ""} onValueChange={setPicked}>
               <SelectTrigger className="h-12 w-full text-base"><SelectValue placeholder="Select language" /></SelectTrigger>
@@ -71,7 +65,7 @@ export default function StudentLanguage() {
               </SelectContent>
             </Select>
           </div>
-          <Button size="lg" disabled={!picked} onClick={next}>Next</Button>
+          <Button size="lg" disabled={!picked} onClick={next}>Submit</Button>
         </CardContent>
       </Card>
     </div>

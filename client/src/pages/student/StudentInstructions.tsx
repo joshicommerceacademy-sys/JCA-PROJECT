@@ -1,7 +1,7 @@
 import * as React from "react"
 import { useQuery } from "@tanstack/react-query"
 import { useNavigate } from "react-router-dom"
-import { AlertTriangle, CheckCircle2 } from "lucide-react"
+import { AlertTriangle } from "lucide-react"
 import { studentApi } from "@/api/studentApi"
 import { getErrorMessage } from "@/api/client"
 import { useDisableCopy } from "@/hooks/useDisableCopy"
@@ -21,7 +21,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter,
 } from "@/components/ui/dialog"
 import jcaBadge from "@/assets/jca-badge.png"
-import { buildInstructions } from "@/lib/instructions"
+import { InstructionsPanel } from "@/components/student/InstructionsPanel"
 import { clearChosenLanguage } from "@/lib/examLanguage"
 
 export default function StudentInstructions() {
@@ -81,7 +81,7 @@ export default function StudentInstructions() {
 
   return (
     <div className="flex min-h-svh flex-col bg-background select-none no-callout"><SelectionBanner />
-    <div className="flex flex-1 flex-col items-center p-4 py-10">
+    <div className="flex flex-1 flex-col items-center p-4 py-10 pb-14">
       <div className="mb-4 flex w-full max-w-2xl items-center justify-center gap-3 rounded-xl bg-primary px-4 py-3 text-center text-primary-foreground shadow-sm">
         <img src={data.exam.logoUrl || jcaBadge} alt="Exam logo" className="size-9 rounded bg-white p-0.5 object-contain" />
         <span className="text-lg font-bold tracking-wide">{data.exam.name}</span>
@@ -133,15 +133,7 @@ export default function StudentInstructions() {
     </div>
     <Dialog open={showInstructions} onOpenChange={setShowInstructions}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
-        <DialogHeader><DialogTitle>Instructions</DialogTitle></DialogHeader>
-        <ul className="flex flex-col gap-2">
-          {buildInstructions(data.exam).map((instr, i) => (
-            <li key={i} className="flex gap-2 text-sm text-muted-foreground">
-              <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
-              {instr}
-            </li>
-          ))}
-        </ul>
+        <InstructionsPanel options={data.exam} title={<DialogTitle>Instructions</DialogTitle>} />
         <DialogFooter><Button onClick={() => setShowInstructions(false)}>Close</Button></DialogFooter>
       </DialogContent>
     </Dialog>

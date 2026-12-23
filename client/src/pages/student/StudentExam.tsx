@@ -1,9 +1,9 @@
 import * as React from "react"
 import { useNavigate } from "react-router-dom"
 import axios from "axios"
-import { AlertTriangle, Clock, CheckCircle2, WifiOff, RefreshCw, Maximize } from "lucide-react"
+import { AlertTriangle, Clock, CheckCircle2, WifiOff, RefreshCw, Maximize, ChevronDown } from "lucide-react"
 import { studentApi, type AttemptStart, type AttemptResult } from "@/api/studentApi"
-import { describeDevice, getLocalIp } from "@/lib/deviceInfo"
+import { describeDevice, getDeviceIp } from "@/lib/deviceInfo"
 import { getErrorMessage } from "@/api/client"
 import { useStudentAuth } from "@/context/StudentAuthContext"
 import { useDisableCopy } from "@/hooks/useDisableCopy"
@@ -20,7 +20,7 @@ import { cn } from "@/lib/utils"
 import { ExamBrand } from "@/components/student/ExamBrand"
 import ExamCalculator from "@/components/student/ExamCalculator"
 import { QuestionText } from "@/components/QuestionText"
-import { savePendingSubmit, clearPendingSubmit } from "@/lib/pendingSubmit"
+import { savePendingSubmit, clearPendingSubmit, setActiveAttempt } from "@/lib/pendingSubmit"
 import { getChosenLanguage, clearChosenLanguage } from "@/lib/examLanguage"
 
 const OPTIONS = ["A", "B", "C", "D"] as const
@@ -118,6 +118,9 @@ export default function StudentExam() {
   const attemptIdRef = React.useRef<number | null>(null)
   const submitReasonRef = React.useRef("manual")
   // The question the candidate is on (1-based, across sections): sent with suspicious-activity reports.
+  // Phones: the 200-number question palette is folded away so the question itself is on top; the button below opens it.
+  const [paletteOpen, setPaletteOpen] = React.useState(false)
+  const mainRef = React.useRef<HTMLElement | null>(null)
   const currentQuestionRef = React.useRef(0)
   const submitQuestionRef = React.useRef(0)
 
@@ -196,6 +199,19 @@ export default function StudentExam() {
     flushPending()
   }, [isOnline, flushPending])
 
+  // The moment the device is back online: push the queued answers at once (and fetch the server's deadline).
+  React.useEffect(() => {
+    const onBack = () => { syncNowRef.current(); flushPending() }
+    window.addEventListener("online", onBack)
+    return () => window.removeEventListener("online", onBack)
+  }, [flushPending])
+
+  React.useEffect(() => {
+    if (!attempt) return
+    setActiveAttempt(attempt.attemptId)
+    return () => setActiveAttempt(null)
+  }, [attempt])
+
   React.useEffect(() => {
     // Queued answers are synced automatically in the background as soon as the network works again (the red indicator
     // is a separate, manual reconnect for the timer). Nothing is lost: they stay on this device until the server has them.
@@ -231,6 +247,7 @@ export default function StudentExam() {
       // definite answer (e.g. the session ended) - the server finalises the attempt on its own.
       const retry = isRetryable(error)
       setSubmitPending(retry)
+      if (!retry) clearPendingSubmit()
       if (retry && attemptIdRef.current) {
         // Survives closing / reloading the page: delivered later by the app-level retry (see App.tsx).
         savePendingSubmit({
@@ -253,6 +270,18 @@ export default function StudentExam() {
       setSubmitting(true)
       submitReasonRef.current = reason
       submitQuestionRef.current = currentQuestionRef.current
+      // Write-ahead: the finished exam is stored on this device BEFORE the first send. If the connection hangs, the
+      // window is closed or the power goes, the app still delivers it (with every answer) the moment the device is
+      // online again. It is removed only after the server has confirmed it.
+      if (attemptIdRef.current) {
+        savePendingSubmit({
+          token: localStorage.getItem("jca_student_token") || "",
+          reason,
+          answers: answersWithClears(),
+          attemptId: attemptIdRef.current,
+          offlineAt: new Date(serverNow()).toISOString(),
+        })
+      }
       await deliverSubmit()
     },
     [deliverSubmit]
@@ -326,7 +355,7 @@ export default function StudentExam() {
   React.useEffect(() => {
     if (!attempt || deviceReportedFor.current === attempt.attemptId) return
     deviceReportedFor.current = attempt.attemptId
-    Promise.all([describeDevice(), getLocalIp()]).then(([device, localIp]) => studentApi.reportDevice(device, localIp)).catch(() => {})
+    Promise.all([describeDevice(), getDeviceIp()]).then(([device, localIp]) => studentApi.reportDevice(device, localIp)).catch(() => {})
   }, [attempt])
 
   // (The screen is kept awake by ProtectedStudentRoute for the whole signed-in session - see hooks/useKeepAwake.ts.)
@@ -573,13 +602,6 @@ export default function StudentExam() {
           <CheckCircle2 className="size-8" />
         </div>
         <h1 className="text-2xl font-semibold">Your exam has been submitted successfully.</h1>
-        {/* Waiting page: confirms the paper that was attempted, until results are published. */}
-        {attempt?.language && (
-          <p className="text-base text-muted-foreground">
-            Language attempted: <span className="font-semibold text-foreground">{attempt.language}</span>
-          </p>
-        )}
-        <p className="max-w-md text-sm text-muted-foreground">Please wait. Your result will be announced by the institute.</p>
 
         <Button size="lg" onClick={goToRollSelection}>Thank you</Button>
         </div>
@@ -594,11 +616,6 @@ export default function StudentExam() {
         <div className="flex flex-1 flex-col items-center justify-center gap-4 p-4">
         <AlertTriangle className="size-14 text-warning-foreground" />
         <h1 className="text-2xl font-semibold">Final Warning</h1>
-        <p className="max-w-md text-muted-foreground">
-          This is your final warning before submitting the exam. Once submitted, you cannot make any
-          further changes or come back to review your answers.
-        </p>
-
         <div className="w-full max-w-lg overflow-hidden rounded-lg border bg-card text-left">
           <table className="w-full text-sm">
             <thead className="bg-muted/60">
@@ -642,10 +659,10 @@ export default function StudentExam() {
     <div className="flex h-svh flex-col overflow-hidden bg-muted/30 select-none no-callout">
       <ExamBrand name={attempt.exam.name} logoUrl={attempt.exam.logoUrl} />
       {attempt.exam.calculatorAllowed && <ExamCalculator />}
-      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b bg-background px-3 py-2 sm:px-6">
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b bg-background px-3 py-2 sm:px-6 [@media(max-height:500px)]:gap-y-0 [@media(max-height:500px)]:py-1">
         <div className="flex min-w-0 max-w-full items-center gap-3 sm:gap-4">
           {attempt.exam.showPhotoSignature && (
-            <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <div className="flex shrink-0 items-center gap-2 sm:gap-3 [@media(max-height:500px)]:hidden">
               {attempt.student.photoUrl && (
                 <img src={attempt.student.photoUrl} alt="Candidate photo" className="h-14 w-auto max-w-[64px] rounded border object-cover sm:h-[78px] sm:max-w-[90px]" />
               )}
@@ -668,7 +685,7 @@ export default function StudentExam() {
         <div className="flex w-full items-center justify-between gap-2 sm:mr-[10%] sm:w-auto sm:justify-end sm:gap-8">
         <div
           className={cn(
-            "flex items-center gap-1.5 rounded-xl border-2 bg-transparent px-3 py-1 font-sans text-xl font-extrabold tabular-nums transition-colors sm:px-5 sm:text-3xl",
+            "flex items-center gap-1.5 rounded-xl border-2 bg-transparent px-3 py-1 font-sans text-xl font-extrabold tabular-nums transition-colors sm:px-5 sm:text-3xl [@media(max-height:500px)]:py-0 [@media(max-height:500px)]:text-xl",
             remaining <= 60
               ? "animate-pulse border-destructive text-destructive"
               : remaining <= 300
@@ -701,10 +718,25 @@ export default function StudentExam() {
       </header>
 
       <div className={cn("flex flex-1 flex-col gap-3 overflow-y-auto p-3 pb-10 sm:flex-row sm:gap-4 sm:overflow-hidden sm:p-4 sm:pb-4")}>
-        <aside className="flex w-full shrink-0 flex-col sm:w-56 sm:overflow-hidden lg:w-64">
+        <aside className="order-2 flex w-full shrink-0 flex-col sm:order-none sm:w-56 sm:overflow-hidden lg:w-64">
           <Card className="flex flex-col p-3 sm:h-full sm:overflow-hidden sm:p-4">
             {/* Everything above the grid - section tabs and the Answered/Not Answered/Visited key -
                 stays fixed in place; only the numbered question grid below scrolls. */}
+            <button
+              type="button"
+              onClick={() => setPaletteOpen((v) => !v)}
+              aria-expanded={paletteOpen}
+              className="flex w-full items-center justify-between gap-2 text-sm font-semibold sm:hidden"
+            >
+              <span>
+                Question Palette{" "}
+                <span className="font-normal text-muted-foreground">
+                  · {sections.reduce((n, sec) => n + sec.questions.filter((q) => answers[q.id]).length, 0)}/{sections.reduce((n, sec) => n + sec.questions.length, 0)} answered
+                </span>
+              </span>
+              <ChevronDown className={cn("size-4 shrink-0 transition-transform", paletteOpen && "rotate-180")} />
+            </button>
+            <div className={cn("mt-3 flex-col sm:mt-0 sm:flex sm:min-h-0 sm:flex-1", paletteOpen ? "flex" : "hidden")}>
             <div className="shrink-0">
               {sections.length > 1 && (
                 <>
@@ -750,7 +782,7 @@ export default function StudentExam() {
                 return (
                   <button
                     key={q.id}
-                    onClick={() => goTo(activeSection, i)}
+                    onClick={() => { goTo(activeSection, i); setPaletteOpen(false); requestAnimationFrame(() => mainRef.current?.scrollIntoView({ block: "start" })) }}
                     className={cn(
                       "flex size-9 items-center justify-center rounded-md border text-xs font-medium transition-colors",
                       state === "current" && "bg-primary text-primary-foreground border-primary",
@@ -765,16 +797,19 @@ export default function StudentExam() {
               })}
             </div>
             </div>
+            </div>
           </Card>
         </aside>
 
-        <main className="flex-1 sm:overflow-y-auto sm:no-scrollbar">
+        <main ref={mainRef} className="order-1 flex-1 sm:order-none sm:overflow-y-auto sm:no-scrollbar">
           <Card className="flex flex-col p-4 sm:p-5">
             {/* Q.<n> and "Multiple Choice Questions": bold, 10% larger than the regular text-sm
                 (0.875rem) it replaced, i.e. ~0.9625rem, left-aligned (not centered), no divider line. */}
             <div className="mb-3 flex items-center gap-3 text-left text-[0.9625rem] font-bold text-muted-foreground">
               <span>Q.{currentQuestionRef.current}</span>
               <span>Multiple Choice Questions</span>
+              {/* This question's marks, on the right side of the same line: "Mark 1" */}
+              <span className="ml-auto whitespace-nowrap">Mark {Number(question.marks ?? 1)}</span>
             </div>
             <QuestionText text={question.question_text} className="mb-4 text-base font-medium" />
             <div className="flex flex-col gap-2">

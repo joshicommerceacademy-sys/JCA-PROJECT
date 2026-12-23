@@ -39,7 +39,10 @@ router.get(
                     CASE WHEN ea.force_stopped_at IS NOT NULL THEN GREATEST(1, CEIL(EXTRACT(EPOCH FROM (ea.ends_at - ea.force_stopped_at)) / 60))::int END AS frozen_minutes,
                     CASE WHEN ea.force_stopped_at IS NOT NULL THEN GREATEST(1, ROUND(EXTRACT(EPOCH FROM (ea.ends_at - ea.force_stopped_at)))::int) END AS frozen_seconds,
                     ea.paused_seconds, ea.interruption_count, ea.last_seen_at AS attempt_last_seen_at,
-                    (SELECT COUNT(*) FROM exam_attempt_answers a WHERE a.attempt_id = ea.id) AS answered_count
+                    (SELECT COUNT(*) FROM exam_attempt_answers a WHERE a.attempt_id = ea.id) AS answered_count,
+                    -- The candidate's own paper: the language they chose and how many questions THEY have (not every language's).
+                    ea.language AS attempt_language,
+                    COALESCE(array_length(ea.question_order, 1), ea.total_questions) AS question_total
              FROM students st
              LEFT JOIN centres c ON c.id = st.centre_id
              LEFT JOIN standards s ON s.id = st.standard_id
@@ -66,10 +69,34 @@ router.get(
 
         // Question bank(s) the questions were pulled from, and how many questions of each are in this exam.
         const questionBanks = await query(
-            `SELECT es.subject_label AS label, qb.name AS bank_name,
-                    (SELECT COUNT(*)::int FROM exam_questions eq WHERE eq.section_id = es.id) AS used
+            `SELECT es.subject_label AS label, qb.name AS bank_name, es.language,
+                    (SELECT COUNT(*)::int FROM exam_questions eq WHERE eq.section_id = es.id) AS used,
+                    -- Questions of this bank that candidates were really given (a question two candidates got counts once).
+                    (SELECT COUNT(DISTINCT qid)::int
+                       FROM exam_attempts ea, unnest(ea.question_order) AS qid
+                      WHERE ea.exam_id = es.exam_id
+                        AND qid IN (SELECT id FROM questions WHERE bank_id = es.bank_id)) AS given
              FROM exam_sections es JOIN question_banks qb ON qb.id = es.bank_id
              WHERE es.exam_id = $1 ORDER BY es.ordinal`,
+            [examId]
+        );
+        // How many questions ONE candidate gets. A Multiple Language exam holds the questions of every language, but a
+        // candidate takes the paper in a single language, so it is the size of one language's paper (not the sum of all).
+        const perLanguage = await query(
+            `SELECT es.language, COUNT(eq.id)::int AS n
+               FROM exam_sections es LEFT JOIN exam_questions eq ON eq.section_id = es.id
+              WHERE es.exam_id = $1 GROUP BY es.language ORDER BY MIN(es.ordinal)`,
+            [examId]
+        );
+        const allQuestions = Number(exam.question_count_actual) || 0;
+        const questionCountByLanguage = perLanguage.map((r) => ({ language: r.language, count: r.n }));
+        const questionCountPerCandidate = exam.multi_language_enabled && perLanguage.length
+            ? Math.max(...perLanguage.map((r) => r.n))
+            : allQuestions;
+        const examLanguages = [...new Set(perLanguage.map((r) => r.language).filter(Boolean))];
+        // Distinct questions actually used by all candidates together: if two candidates both got the same question it counts once.
+        const [{ n: usedDistinct }] = await query(
+            "SELECT COUNT(DISTINCT qid)::int AS n FROM exam_attempts ea, unnest(ea.question_order) AS qid WHERE ea.exam_id = $1",
             [examId]
         );
         const [{ n: attemptCount }] = await query("SELECT COUNT(*)::int AS n FROM exam_attempts WHERE exam_id = $1", [examId]);
@@ -83,7 +110,7 @@ router.get(
                 exam: {
                     questionsPulledAt: exam.questions_pulled_at || exam.created_at,
                     attemptCount,
-                    questionsUsedTotal: attemptCount * (exam.question_count_actual || 0),
+                    questionsUsedTotal: usedDistinct,
                     questionsPullStartedAt: exam.questions_pull_started_at || exam.created_at,
                     questionsPullCompletedAt: exam.questions_pull_completed_at || exam.questions_pulled_at || exam.created_at,
                     questionsPullDurationMs: Number(exam.questions_pull_duration_ms || 0),
@@ -97,7 +124,10 @@ router.get(
                     examDate: exam.exam_date,
                     startTime: exam.start_time,
                     durationMinutes: exam.duration_minutes,
-                    questionCount: Number(exam.question_count_actual),
+                    questionCount: questionCountPerCandidate,
+                    questionCountByLanguage,
+                    multiLanguage: !!exam.multi_language_enabled,
+                    examLanguages,
                     status: exam.status,
                     startedAt: exam.started_at,
                     stoppedAt: exam.stopped_at,

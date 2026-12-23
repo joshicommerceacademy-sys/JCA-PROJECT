@@ -1,4 +1,4 @@
-const { plainQuestionText } = require("./questionText");
+const { parseQuestionBlocks } = require("./questionText");
 const fs = require("fs");
 const path = require("path");
 const PDFDocument = require("pdfkit");
@@ -37,11 +37,86 @@ function drawWatermark(doc, logo) {
     doc.restore();
 }
 
+// ---- Answer Sheet drawing helpers ---------------------------------------------------------------------------------
+// Marathi / Hindi need a font that has the Devanagari letters (Helvetica has none): Noto Sans Devanagari (SIL OFL), which
+// also contains the Latin letters, digits and signs, is used for any text that contains Devanagari. English text keeps
+// Helvetica. Tables are drawn as real tables and pictures (graphs, pie charts, diagrams) as pictures.
+const FONT_DIR = path.join(__dirname, "..", "assets", "fonts");
+const DEVA_REGULAR = path.join(FONT_DIR, "NotoSansDevanagari-Regular.ttf");
+const DEVA_BOLD = path.join(FONT_DIR, "NotoSansDevanagari-Bold.ttf");
+const HAS_DEVA_FONT = fs.existsSync(DEVA_REGULAR) && fs.existsSync(DEVA_BOLD);
+const DEVANAGARI = /[\u0900-\u097F]/;
+const fontFor = (text, bold) => (HAS_DEVA_FONT && DEVANAGARI.test(text) ? (bold ? "Deva-Bold" : "Deva") : (bold ? "Helvetica-Bold" : "Helvetica"));
+
+async function loadQuestionImage(src) {
+    try {
+        const buffer = await loadImageBuffer(src);   // data: URI, stored file or /api/files path
+        return buffer && buffer.length ? buffer : null;
+    } catch (_e) { return null; }
+}
+
+// Splits every question into blocks and loads the pictures up front (loading is asynchronous, drawing is not).
+async function prepareQuestion(answer) {
+    const blocks = parseQuestionBlocks(answer.question_text);
+    for (const block of blocks) {
+        if (block.kind === "image") block.buffer = await loadQuestionImage(block.src);
+    }
+    return blocks;
+}
+
+const TABLE_FONT_SIZE = 8.5;
+const TABLE_PAD = 4;
+function layoutTable(doc, rows, maxWidth) {
+    const cols = Math.max(...rows.map((r) => r.length));
+    const natural = Array.from({ length: cols }, (_, c) => {
+        let w = 0;
+        rows.forEach((r, ri) => {
+            const cell = String(r[c] ?? "");
+            doc.font(fontFor(cell, ri === 0)).fontSize(TABLE_FONT_SIZE);
+            w = Math.max(w, doc.widthOfString(cell));
+        });
+        return w + 2 * TABLE_PAD + 2;
+    });
+    const total = natural.reduce((a, b) => a + b, 0);
+    const widths = total > maxWidth ? natural.map((w) => Math.max(28, (w * maxWidth) / total)) : natural;
+    const heights = rows.map((r, ri) => {
+        let h = 0;
+        for (let c = 0; c < cols; c++) {
+            const cell = String(r[c] ?? "");
+            doc.font(fontFor(cell, ri === 0)).fontSize(TABLE_FONT_SIZE);
+            h = Math.max(h, doc.heightOfString(cell, { width: widths[c] - 2 * TABLE_PAD }));
+        }
+        return h + 2 * TABLE_PAD;
+    });
+    return { widths, heights, total: heights.reduce((a, b) => a + b, 0) };
+}
+
+function drawTableRow(doc, row, ri, x, y, widths, height, header) {
+    let cx = x;
+    widths.forEach((w, c) => {
+        const cell = String(row[c] ?? "");
+        if (header) doc.save().rect(cx, y, w, height).fill("#e8ecf3").restore();
+        doc.rect(cx, y, w, height).lineWidth(0.5).stroke("#666666");
+        doc.fillColor("#000000").font(fontFor(cell, header)).fontSize(TABLE_FONT_SIZE).text(cell, cx + TABLE_PAD, y + TABLE_PAD, { width: w - 2 * TABLE_PAD });
+        cx += w;
+    });
+}
+
+function imageSize(doc, buffer, maxWidth, maxHeight) {
+    try {
+        const img = doc.openImage(buffer);
+        const scale = Math.min(maxWidth / img.width, maxHeight / img.height, 1);
+        return { width: img.width * scale, height: img.height * scale };
+    } catch (_e) { return null; }   // an unsupported picture format must not break the PDF
+}
+
 async function buildResultPdf(result, answers = [], options = {}) {
     const photoBuffer = await loadImageBuffer(result.photo_url);
     const watermark = await loadWatermark(result);
+    const preparedQuestions = await Promise.all(answers.map(prepareQuestion));
     return new Promise((resolve, reject) => {
         const doc = new PDFDocument({ size: "A4", margin: 40 });
+        if (HAS_DEVA_FONT) { doc.registerFont("Deva", DEVA_REGULAR); doc.registerFont("Deva-Bold", DEVA_BOLD); }
 
         const buffers = [];
         doc.on("data", (chunk) => buffers.push(chunk));
@@ -158,41 +233,72 @@ async function buildResultPdf(result, answers = [], options = {}) {
             doc.fillColor("#000000");
 
             let ay = 110;
+            const maxImageWidth = Math.min(contentWidth * 0.8, 340);
+            const maxImageHeight = 240;
+            const usable = pageBottom - 60;
             answers.forEach((a, i) => {
-                const qText = `${i + 1}. ${plainQuestionText(a.question_text)}`;
-                doc.fontSize(10).font("Helvetica-Bold");
-                const qHeight = doc.heightOfString(qText, { width: contentWidth });
-                const optionRows = [
-                    ["A", a.option_a], ["B", a.option_b], ["C", a.option_c], ["D", a.option_d],
-                ].map(([key, text]) => {
+                // ---- measure: every part of the question as a drawing step with its height
+                const steps = [];
+                const blocks = preparedQuestions[i];
+                const number = `${i + 1}. `;
+                let numbered = false;
+                const addText = (text, bold, size, x, width, color) => {
+                    doc.font(fontFor(text, bold)).fontSize(size);
+                    steps.push({ type: "text", text, bold, size, x, width, color, h: doc.heightOfString(text, { width }) });
+                };
+                if (!blocks.length || blocks[0].kind !== "text") { addText(`${i + 1}.`, true, 10, 60, contentWidth, "#000000"); numbered = true; }
+                blocks.forEach((block) => {
+                    if (block.kind === "text") {
+                        addText(numbered ? block.text : number + block.text, true, 10, 60, contentWidth, "#000000"); numbered = true;
+                    } else if (block.kind === "table") {
+                        const t = layoutTable(doc, block.rows, contentWidth - 12);
+                        steps.push({ type: "table", rows: block.rows, ...t, h: t.total + 6 });
+                    } else if (block.kind === "image") {
+                        const size = block.buffer ? imageSize(doc, block.buffer, maxImageWidth, maxImageHeight) : null;
+                        if (size) steps.push({ type: "image", buffer: block.buffer, ...size, h: size.height + 6 });
+                        else addText("[Figure]", false, 9, 72, contentWidth - 12, "#555555");
+                    }
+                });
+                [["A", a.option_a], ["B", a.option_b], ["C", a.option_c], ["D", a.option_d]].forEach(([key, text]) => {
                     const isCorrectOpt = a.correct_answer === key;
                     const isSelected = a.selected_option === key;
                     const tag = isCorrectOpt ? "[Correct] " : isSelected ? "[Your Answer] " : "";
-                    return { text: `${tag}${key}. ${text}`, color: isCorrectOpt ? "#15803d" : isSelected ? "#b91c1c" : "#000000" };
+                    addText(`${tag}${key}. ${text ?? ""}`, false, 9, 72, contentWidth - 12, isCorrectOpt ? "#15803d" : isSelected ? "#b91c1c" : "#000000");
                 });
-                const optionHeights = optionRows.map((o) => doc.heightOfString(o.text, { width: contentWidth - 12 }));
-                const blockHeight = qHeight + 4 + optionHeights.reduce((a2, b2) => a2 + b2 + 2, 0) + 18;
-
-                if (ay + blockHeight > pageBottom) ay = newAnswerPage();
-
-                doc.fontSize(10).font("Helvetica-Bold").text(qText, 60, ay, { width: contentWidth });
-                ay += qHeight + 4;
-
-                doc.fontSize(9).font("Helvetica");
-                optionRows.forEach((o, idx) => {
-                    doc.fillColor(o.color).text(o.text, 72, ay, { width: contentWidth - 12 });
-                    ay += optionHeights[idx] + 2;
-                });
-                doc.fillColor("#000000");
-
                 const statusText = a.selected_option
                     ? a.is_correct
                         ? `Correct (+${a.marks_obtained} mark${Number(a.marks_obtained) === 1 ? "" : "s"})`
                         : `Wrong (${a.marks_obtained} / ${a.question_marks} marks)`
                     : `Not Answered (0 / ${a.question_marks} marks)`;
-                doc.fontSize(8).fillColor("#555555").text(statusText, 60, ay, { width: contentWidth });
+                doc.font("Helvetica").fontSize(8);
+                steps.push({ type: "text", text: statusText, bold: false, size: 8, x: 60, width: contentWidth, color: "#555555", h: doc.heightOfString(statusText, { width: contentWidth }), plain: true });
+
+                // ---- keep a question in one piece when it fits on a page, otherwise let it flow over pages
+                const gaps = steps.map((s2) => (s2.type === "text" ? 3 : 0));
+                const total = steps.reduce((sum, s2, k) => sum + s2.h + gaps[k], 0) + 14;
+                if (total <= usable && ay + total > pageBottom) ay = newAnswerPage();
+
+                steps.forEach((step, k) => {
+                    if (step.type === "text") {
+                        if (ay + step.h > pageBottom) ay = newAnswerPage();
+                        doc.font(step.plain ? "Helvetica" : fontFor(step.text, step.bold)).fontSize(step.size).fillColor(step.color)
+                            .text(step.text, step.x, ay, { width: step.width });
+                        ay += step.h + gaps[k];
+                    } else if (step.type === "image") {
+                        if (ay + step.h > pageBottom) ay = newAnswerPage();
+                        doc.image(step.buffer, 72, ay, { width: step.width, height: step.height });
+                        ay += step.h;
+                    } else {
+                        step.rows.forEach((row, ri) => {
+                            if (ay + step.heights[ri] > pageBottom) ay = newAnswerPage();
+                            drawTableRow(doc, row, ri, 72, ay, step.widths, step.heights[ri], ri === 0 && step.rows.length > 1);
+                            ay += step.heights[ri];
+                        });
+                        ay += 6;
+                    }
+                });
                 doc.fillColor("#000000");
-                ay += 20;
+                ay += 14;
             });
         }
 
